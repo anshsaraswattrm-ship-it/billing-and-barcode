@@ -1,0 +1,577 @@
+import React, { useState, useEffect, useRef } from 'react';
+import Navbar from './components/Navbar';
+import Footer from './components/Footer';
+import AddProductDashboard from './components/AddProductDashboard';
+import PreviousBillsModal from './components/PreviousBillsModal';
+
+const API =
+  (import.meta.env.VITE_API_URL && import.meta.env.VITE_API_URL.replace(/\/+$/, '')) ||
+  'http://localhost:5050/api/pos';
+
+function App() {
+  const scannerRef = useRef(null);
+
+  const [activeTab, setActiveTab] = useState('billing');
+  const [products, setProducts] = useState([]);
+  const [totalOfflineUnitsSold, setTotalOfflineUnitsSold] = useState(0);
+  const [totalOfflineRevenue, setTotalOfflineRevenue] = useState(0);
+
+  const [barcode, setBarcode] = useState('');
+  const [scanMsg, setScanMsg] = useState('');
+  const [cart, setCart] = useState([]);
+
+  const [customerName, setCustomerName] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [paymentMode, setPaymentMode] = useState('Cash');
+  const [discount, setDiscount] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [billSentBanner, setBillSentBanner] = useState('');
+
+  const [showPrevBills, setShowPrevBills] = useState(false);
+  const [previousBills, setPreviousBills] = useState([]);
+  const [loadingBills, setLoadingBills] = useState(false);
+
+  const [nowClock, setNowClock] = useState(() => new Date());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowClock(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const loadProducts = async () => {
+    try {
+      const res = await fetch(`${API}/products`);
+      const data = await res.json();
+      if (res.ok) {
+        setProducts(data.products || []);
+        setTotalOfflineUnitsSold(data.totalOfflineUnitsSold || 0);
+        setTotalOfflineRevenue(data.totalOfflineRevenue || 0);
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
+  const openPreviousBills = async () => {
+    setShowPrevBills(true);
+    setLoadingBills(true);
+    try {
+      const res = await fetch(`${API}/bills`);
+      const data = await res.json();
+      if (res.ok) {
+        setPreviousBills(data.bills || []);
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setLoadingBills(false);
+    }
+  };
+
+  useEffect(() => {
+    loadProducts();
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'billing') {
+      scannerRef.current?.focus();
+    }
+  }, [activeTab]);
+
+  const handleScan = async (e) => {
+    e.preventDefault();
+    const code = barcode.replace(/[\r\n]/g, '').trim();
+    if (!code) return;
+
+    try {
+      const res = await fetch(`${API}/scan/${encodeURIComponent(code)}`);
+      const item = await res.json();
+      if (!res.ok) {
+        setScanMsg(item.message || `Barcode "${code}" not found`);
+        setBarcode('');
+        scannerRef.current?.focus();
+        return;
+      }
+
+      setCart((prev) => {
+        const idx = prev.findIndex((c) => c.productId === item._id);
+        if (idx > -1) {
+          return prev.map((c, i) => (i === idx ? { ...c, qty: c.qty + 1 } : c));
+        }
+        return [
+          ...prev,
+          {
+            productId: item._id,
+            sku: item.sku,
+            barcode: item.barcode,
+            price: item.price,
+            stock: item.stock,
+            qty: 1
+          }
+        ];
+      });
+
+      setScanMsg(`SCANNED: ${item.sku} | ${item.barcode} | ₹${item.price}`);
+      setBarcode('');
+    } catch {
+      setScanMsg('Backend server not reachable');
+    } finally {
+      scannerRef.current?.focus();
+    }
+  };
+
+  const updateCartField = (productId, field, value) => {
+    setCart((prev) =>
+      prev.map((c) => {
+        if (c.productId !== productId) return c;
+        if (field === 'qty') {
+          return { ...c, qty: Math.max(1, parseInt(value, 10) || 1) };
+        }
+        if (field === 'price') {
+          return { ...c, price: Math.max(0, parseFloat(value) || 0) };
+        }
+        return { ...c, [field]: value };
+      })
+    );
+  };
+
+  const removeItem = (productId) => {
+    setCart((prev) => prev.filter((c) => c.productId !== productId));
+  };
+
+  const handleClearCart = () => {
+    setCart([]);
+    setDiscount('');
+    setScanMsg('Cart cleared');
+    scannerRef.current?.focus();
+  };
+
+  const subtotal = cart.reduce((sum, i) => sum + (Number(i.price) || 0) * i.qty, 0);
+  const discNum = Math.max(0, parseFloat(discount) || 0);
+  const grandTotal = Math.max(0, subtotal - discNum);
+  const totalQtyInCart = cart.reduce((sum, i) => sum + i.qty, 0);
+
+  const handleCreateBill = async (e) => {
+    e.preventDefault();
+    if (!customerPhone.trim()) {
+      return alert('WhatsApp number is required');
+    }
+    if (cart.length === 0) return alert('Scan at least 1 item');
+
+    setSubmitting(true);
+    try {
+      const res = await fetch(`${API}/bill`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customerName: customerName.trim() || 'Walk-in Customer',
+          customerPhone: customerPhone.trim(),
+          paymentMode,
+          discount: discNum,
+          items: cart
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) return alert(data.message || 'Bill error');
+
+      setProducts(data.products || []);
+      setTotalOfflineUnitsSold(data.totalOfflineUnitsSold || 0);
+      setTotalOfflineRevenue(data.totalOfflineRevenue || 0);
+      if (data.bill) {
+        setPreviousBills((prev) => [data.bill, ...prev]);
+      }
+
+      setBillSentBanner(
+        data.bill?.billNo ? `Bill Sent (#${data.bill.billNo})` : 'Bill Sent'
+      );
+
+      setCart([]);
+      setCustomerName('');
+      setCustomerPhone('');
+      setDiscount('');
+      setPaymentMode('Cash');
+      setScanMsg('');
+    } catch {
+      alert('Backend server not reachable');
+    } finally {
+      setSubmitting(false);
+      scannerRef.current?.focus();
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#eef1f5] text-slate-900 font-sans">
+      <Navbar
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        totalOfflineUnitsSold={totalOfflineUnitsSold}
+        totalOfflineRevenue={totalOfflineRevenue}
+      />
+
+      <main className="flex-1 p-4 md:p-5 max-w-[1640px] w-full mx-auto space-y-4 tabular-nums">
+        {activeTab === 'products' ? (
+          <AddProductDashboard
+            products={products}
+            onGoToBilling={() => setActiveTab('billing')}
+          />
+        ) : (
+          <>
+            {/* Top Counter Command Strip */}
+            <div className="bg-white border border-slate-300 rounded-xl p-3.5 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <form onSubmit={handleScan} className="flex-1 flex items-center gap-2.5">
+                <div className="bg-amber-400 text-slate-950 font-black text-[11px] uppercase px-3 py-2.5 rounded-lg tracking-wider shrink-0">
+                  BARCODE / SCAN
+                </div>
+                <input
+                  ref={scannerRef}
+                  type="text"
+                  autoComplete="off"
+                  value={barcode}
+                  onChange={(e) => setBarcode(e.target.value)}
+                  placeholder="Scan barcode here & hit Enter..."
+                  className="flex-1 bg-slate-50 focus:bg-amber-50/40 border-2 border-slate-900 rounded-lg px-3.5 py-2 text-sm font-extrabold text-slate-950 outline-none"
+                />
+                <button
+                  type="submit"
+                  className="bg-slate-900 hover:bg-slate-800 text-white px-4 py-2.5 rounded-lg text-xs font-extrabold uppercase tracking-wider cursor-pointer shrink-0"
+                >
+                  Enter Item
+                </button>
+                {cart.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleClearCart}
+                    className="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3 py-2.5 rounded-lg text-xs font-bold uppercase cursor-pointer shrink-0"
+                  >
+                    Clear
+                  </button>
+                )}
+              </form>
+
+              <div className="flex flex-wrap items-center gap-2.5 text-xs shrink-0">
+                <div className="bg-slate-900 text-slate-200 px-3 py-2 rounded-lg font-mono text-[11px]">
+                  {nowClock.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}
+                </div>
+                <button
+                  type="button"
+                  onClick={openPreviousBills}
+                  className="bg-slate-900 hover:bg-slate-800 text-amber-300 border border-slate-700 px-3.5 py-2 rounded-lg font-extrabold uppercase tracking-wider cursor-pointer transition-colors"
+                >
+                  Previous Bills
+                </button>
+                <div className="bg-slate-100 border border-slate-200 px-3 py-2 rounded-lg font-bold text-slate-700">
+                  Qty: <span className="text-slate-950 font-extrabold">{totalQtyInCart}</span>
+                </div>
+              </div>
+            </div>
+
+            {billSentBanner && (
+              <div className="bg-emerald-50 border border-emerald-300 text-emerald-900 px-4 py-2.5 rounded-xl text-xs font-extrabold flex items-center justify-between">
+                <span>{billSentBanner}</span>
+                <button
+                  type="button"
+                  onClick={openPreviousBills}
+                  className="underline text-emerald-800 hover:text-emerald-950 font-bold cursor-pointer"
+                >
+                  Open Previous Bills
+                </button>
+              </div>
+            )}
+
+            {scanMsg && (
+              <div className="bg-emerald-950 text-emerald-200 px-4 py-2 rounded-lg text-xs font-bold tracking-wide flex items-center justify-between">
+                <span>{scanMsg}</span>
+                <span className="text-[10px] uppercase text-emerald-400">Ready for next scan</span>
+              </div>
+            )}
+
+            {/* Main Counter Split */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+              <div className="lg:col-span-8 bg-white border border-slate-300 rounded-xl shadow-2xs overflow-hidden">
+                <div className="bg-slate-900 text-white px-4 py-2.5 flex items-center justify-between text-xs font-extrabold uppercase tracking-wider">
+                  <span>Bill Itemised Sheet</span>
+                  <span className="text-amber-300">Starts #1001 • Qty &amp; Rate Editable</span>
+                </div>
+
+                <div className="overflow-x-auto min-h-[320px]">
+                  <table className="w-full text-xs text-left border-collapse min-w-[620px]">
+                    <thead>
+                      <tr className="bg-slate-100 text-slate-700 uppercase text-[10px] font-black tracking-wider border-b border-slate-300">
+                        <th className="py-2.5 px-3 w-10">Sr</th>
+                        <th className="py-2.5 px-3">SKU Code</th>
+                        <th className="py-2.5 px-3">Barcode</th>
+                        <th className="py-2.5 px-3 text-center">Avail</th>
+                        <th className="py-2.5 px-3 text-center">Qty</th>
+                        <th className="py-2.5 px-3 text-right">Rate (₹)</th>
+                        <th className="py-2.5 px-3 text-right">Amount (₹)</th>
+                        <th className="py-2.5 px-3 text-center w-12">Del</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200 bg-white">
+                      {cart.map((c, idx) => {
+                        const lineTotal = (Number(c.price) || 0) * c.qty;
+                        return (
+                          <tr key={c.productId} className="hover:bg-amber-50/40 transition-colors">
+                            <td className="py-2.5 px-3 font-bold text-slate-500">{idx + 1}</td>
+                            <td className="py-2.5 px-3">
+                              <input
+                                type="text"
+                                value={c.sku}
+                                onChange={(e) =>
+                                  updateCartField(c.productId, 'sku', e.target.value)
+                                }
+                                className="w-28 font-extrabold text-slate-900 bg-white border border-slate-300 rounded px-2 py-1 outline-none focus:border-slate-900"
+                              />
+                            </td>
+                            <td className="py-2.5 px-3 font-mono text-[11px] text-slate-600">
+                              {c.barcode}
+                            </td>
+                            <td className="py-2.5 px-3 text-center font-bold text-sky-800">
+                              {c.stock}
+                            </td>
+                            <td className="py-2.5 px-3 text-center">
+                              <input
+                                type="number"
+                                min="1"
+                                value={c.qty}
+                                onChange={(e) =>
+                                  updateCartField(c.productId, 'qty', e.target.value)
+                                }
+                                className="w-16 text-center font-black text-slate-950 bg-amber-50/60 border border-slate-300 rounded px-1.5 py-1 outline-none focus:border-slate-900"
+                              />
+                            </td>
+                            <td className="py-2.5 px-3 text-right">
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                value={c.price}
+                                onChange={(e) =>
+                                  updateCartField(c.productId, 'price', e.target.value)
+                                }
+                                className="w-24 text-right font-extrabold text-slate-900 bg-white border border-slate-300 rounded px-2 py-1 outline-none focus:border-slate-900"
+                              />
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-black text-slate-950">
+                              ₹{lineTotal.toLocaleString('en-IN')}
+                            </td>
+                            <td className="py-2.5 px-3 text-center">
+                              <button
+                                type="button"
+                                onClick={() => removeItem(c.productId)}
+                                className="text-rose-600 hover:bg-rose-50 px-2 py-1 rounded font-black cursor-pointer"
+                              >
+                                ✕
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                      {cart.length === 0 && (
+                        <tr>
+                          <td colSpan="8" className="py-16 text-center text-slate-400">
+                            <div className="text-sm font-bold text-slate-500">
+                              No items scanned in active bill
+                            </div>
+                            <div className="text-xs mt-1">
+                              Scan barcode to add SKU rows
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="bg-slate-100 border-t border-slate-300 px-4 py-3 flex flex-wrap items-center justify-between gap-4 text-xs">
+                  <div className="font-bold text-slate-600">
+                    Billed Units: <span className="text-slate-950 font-black">{totalQtyInCart}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-6">
+                    <div className="font-bold text-slate-600">
+                      Subtotal:{' '}
+                      <span className="text-slate-950 font-black">
+                        ₹{subtotal.toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                    <div className="text-base font-black text-slate-950">
+                      Grand Total: ₹{grandTotal.toLocaleString('en-IN')}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Right Checkout Panel */}
+              <div className="lg:col-span-4 space-y-4">
+                <form
+                  onSubmit={handleCreateBill}
+                  className="bg-white border border-slate-300 rounded-xl shadow-2xs overflow-hidden"
+                >
+                  <div className="bg-slate-900 text-white px-4 py-2.5 flex items-center justify-between text-xs font-extrabold uppercase tracking-wider">
+                    <span>Bill &amp; Payment Details</span>
+                    <button
+                      type="button"
+                      onClick={openPreviousBills}
+                      className="text-[10px] bg-amber-400 text-slate-950 px-2.5 py-1 rounded font-black cursor-pointer"
+                    >
+                      Previous Bills
+                    </button>
+                  </div>
+
+                  <div className="p-4 space-y-3 text-xs">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[10px] font-black uppercase text-slate-600 mb-1">
+                          Customer Name (Optional)
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="Walk-in Customer"
+                          value={customerName}
+                          onChange={(e) => setCustomerName(e.target.value)}
+                          className="w-full bg-slate-50 focus:bg-white border border-slate-300 focus:border-slate-900 rounded-lg px-3 py-2 font-semibold outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-black uppercase text-slate-600 mb-1">
+                          WhatsApp No. *
+                        </label>
+                        <input
+                          type="tel"
+                          required
+                          placeholder="9876543210"
+                          value={customerPhone}
+                          onChange={(e) => setCustomerPhone(e.target.value)}
+                          className="w-full bg-slate-50 focus:bg-white border border-slate-300 focus:border-slate-900 rounded-lg px-3 py-2 font-semibold outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[10px] font-black uppercase text-slate-600 mb-1">
+                          Payment Mode
+                        </label>
+                        <select
+                          value={paymentMode}
+                          onChange={(e) => setPaymentMode(e.target.value)}
+                          className="w-full bg-slate-50 focus:bg-white border border-slate-300 focus:border-slate-900 rounded-lg px-3 py-2 font-extrabold text-slate-900 outline-none cursor-pointer"
+                        >
+                          <option value="Cash">Cash</option>
+                          <option value="UPI">UPI</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-black uppercase text-slate-600 mb-1">
+                          Discount (₹)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          placeholder="0"
+                          value={discount}
+                          onChange={(e) => setDiscount(e.target.value)}
+                          className="w-full bg-slate-50 focus:bg-white border border-slate-300 focus:border-slate-900 rounded-lg px-3 py-2 font-bold outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="bg-slate-950 text-white rounded-xl p-3.5 space-y-1.5">
+                      <div className="flex justify-between text-slate-300">
+                        <span>Subtotal</span>
+                        <span className="font-bold text-white">
+                          ₹{subtotal.toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-slate-300">
+                        <span>Discount</span>
+                        <span className="font-bold text-rose-400">
+                          -₹{discNum.toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                      <div className="flex justify-between items-baseline pt-2 border-t border-slate-800">
+                        <span className="text-xs font-black uppercase text-amber-300">
+                          Grand Total ({paymentMode})
+                        </span>
+                        <span className="text-xl font-black text-amber-300">
+                          ₹{grandTotal.toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={submitting || cart.length === 0}
+                      className="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-3 rounded-xl text-xs font-black uppercase tracking-wider cursor-pointer disabled:opacity-45 transition-colors"
+                    >
+                      {submitting ? 'Sending Bill...' : 'Generate & Send PDF'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+
+            {/* Bottom Stock & Sold Register */}
+            <div className="bg-white border border-slate-300 rounded-xl shadow-2xs overflow-hidden">
+              <div className="bg-slate-100 border-b border-slate-300 px-4 py-2.5 flex items-center justify-between text-xs">
+                <span className="font-black uppercase tracking-wider text-slate-800">
+                  Stock &amp; Sold Register ({products.length} SKUs)
+                </span>
+                <span className="font-extrabold text-emerald-700">
+                  Total Sold: {totalOfflineUnitsSold} pcs | ₹
+                  {(totalOfflineRevenue || 0).toLocaleString('en-IN')}
+                </span>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left border-collapse min-w-[540px]">
+                  <thead>
+                    <tr className="bg-slate-50 text-slate-600 uppercase text-[10px] font-bold border-b border-slate-200">
+                      <th className="py-2 px-3.5">SKU</th>
+                      <th className="py-2 px-3.5">Barcode</th>
+                      <th className="py-2 px-3.5 text-right">Rate (₹)</th>
+                      <th className="py-2 px-3.5 text-center">Stock</th>
+                      <th className="py-2 px-3.5 text-center">Sold</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {products.map((p) => (
+                      <tr key={p._id} className="hover:bg-slate-50">
+                        <td className="py-2 px-3.5 font-extrabold text-slate-900">{p.sku}</td>
+                        <td className="py-2 px-3.5 font-mono text-[11px] text-slate-500">
+                          {p.barcode}
+                        </td>
+                        <td className="py-2 px-3.5 text-right font-bold text-slate-900">
+                          ₹{p.price}
+                        </td>
+                        <td className="py-2 px-3.5 text-center font-extrabold text-sky-800">
+                          {p.stock}
+                        </td>
+                        <td className="py-2 px-3.5 text-center font-extrabold text-emerald-700">
+                          {p.offlineSold}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </>
+        )}
+      </main>
+
+      <PreviousBillsModal
+        isOpen={showPrevBills}
+        onClose={() => setShowPrevBills(false)}
+        bills={previousBills}
+        loading={loadingBills}
+      />
+
+      <Footer />
+    </div>
+  );
+}
+
+export default App;

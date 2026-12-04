@@ -1,0 +1,38 @@
+# Dependencies
+node_modules/
+*/node_modules/
+
+# Environment files
+.env
+.env.*
+!.env.example
+*/.env
+*/.env.*
+!*/.env.example
+
+# WhatsApp Web.js session & cache
+.wwebjs_auth/
+.wwebjs_cache/
+*/.wwebjs_auth/
+*/.wwebjs_cache/
+
+# Generated PDF bills
+public/bills/
+*/public/bills/
+
+# Build output & logs
+dist/
+build/
+*/dist/
+*/build/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
