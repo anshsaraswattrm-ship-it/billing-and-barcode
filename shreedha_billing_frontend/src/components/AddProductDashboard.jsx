@@ -120,11 +120,11 @@ const AddProductDashboard = ({ products, onGoToBilling }) => {
               flex-wrap: wrap;
               justify-content: center;
               align-content: flex-start;
-              gap: 3mm;
+              gap: 2.5mm;
             }
             .label {
-              width: 44mm;
-              padding: 2mm;
+              width: 34mm;
+              padding: 1.5mm;
               border: 1px dashed #999;
               display: flex;
               flex-direction: column;
@@ -134,7 +134,7 @@ const AddProductDashboard = ({ products, onGoToBilling }) => {
             }
             .brand {
               text-align: center;
-              font-size: 10px;
+              font-size: 8.5px;
               font-weight: 800;
               color: #111;
             }
@@ -142,35 +142,35 @@ const AddProductDashboard = ({ products, onGoToBilling }) => {
               display: flex;
               justify-content: space-between;
               align-items: baseline;
-              gap: 2mm;
-              margin-top: 0.8mm;
-              margin-bottom: 1mm;
+              gap: 1.5mm;
+              margin-top: 0.6mm;
+              margin-bottom: 0.8mm;
             }
             .collection {
-              font-size: 7.2px;
+              font-size: 6px;
               font-weight: 600;
               color: #222;
-              line-height: 1.2;
+              line-height: 1.15;
             }
             .sku {
-              font-size: 7.5px;
+              font-size: 6.5px;
               font-weight: 800;
               color: #111;
               white-space: nowrap;
             }
             svg {
               width: 100% !important;
-              max-width: 40mm !important;
+              max-width: 30mm !important;
               height: auto !important;
               display: block;
               margin: 0 auto;
             }
             .website {
               text-align: center;
-              font-size: 7.5px;
+              font-size: 6.5px;
               font-weight: 700;
               color: #111;
-              margin-top: 1mm;
+              margin-top: 0.8mm;
             }
             @media print {
               body {
@@ -192,11 +192,11 @@ const AddProductDashboard = ({ products, onGoToBilling }) => {
                 try {
                   JsBarcode("#bc-" + i, ${safeBarcode}, {
                     format: "CODE128",
-                    width: 1.35,
-                    height: 26,
+                    width: 1.05,
+                    height: 20,
                     displayValue: true,
-                    fontSize: 9,
-                    margin: 1
+                    fontSize: 8,
+                    margin: 2
                   });
                 } catch (e) {}
               }
