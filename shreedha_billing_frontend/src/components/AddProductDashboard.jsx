@@ -17,10 +17,12 @@ const BarcodePreviewCard = ({ value, sku, collectionLabel }) => {
       JsBarcode(svgRef.current, String(value), {
         format: 'CODE128',
         width: 1.8,
-        height: 36,
+        height: 32,
         displayValue: true,
-        fontSize: 11,
-        margin: 1
+        fontSize: 10,
+        textMargin: 0,
+        margin: 1,
+        marginBottom: 0
       });
     } catch (err) {
       console.error('Barcode render error:', err);
@@ -28,22 +30,22 @@ const BarcodePreviewCard = ({ value, sku, collectionLabel }) => {
   }, [value]);
 
   return (
-    <div className="border border-stone-200 rounded-xl p-3 bg-white flex flex-col justify-between shadow-2xs">
+    <div className="border border-stone-200 rounded-xl p-2.5 bg-white flex flex-col justify-between shadow-2xs">
       <div className="w-full">
         <div className="text-center text-xs font-extrabold text-stone-900 tracking-wide uppercase">
           {BRAND_NAME}
         </div>
-        <div className="flex items-center justify-between gap-2 mt-1 text-[10px]">
+        <div className="flex items-center justify-between gap-2 mt-0.5 text-[9px]">
           <span className="font-semibold text-stone-700 truncate">{collectionLabel}</span>
           <span className="font-extrabold text-stone-900 shrink-0">{sku}</span>
         </div>
       </div>
 
-      <div className="my-1.5 flex justify-center w-full overflow-hidden">
-        <svg ref={svgRef} className="w-full max-w-[220px]" />
+      <div className="my-0.5 flex justify-center w-full overflow-hidden">
+        <svg ref={svgRef} className="w-full max-w-[180px]" />
       </div>
 
-      <div className="text-center text-[10px] font-semibold text-stone-700 tracking-tight truncate">
+      <div className="text-center text-[9px] font-semibold text-stone-700 tracking-tight truncate -mt-0.5">
         {WEBSITE_TEXT}
       </div>
     </div>
@@ -123,8 +125,8 @@ const AddProductDashboard = ({ products, onGoToBilling }) => {
               gap: 3mm;
             }
             .label {
-              width: 40mm;
-              padding: 2mm;
+              width: 35mm;
+              padding: 1.5mm;
               border: 1px dashed #999;
               display: flex;
               flex-direction: column;
@@ -134,44 +136,46 @@ const AddProductDashboard = ({ products, onGoToBilling }) => {
             }
             .brand {
               text-align: center;
-              font-size: 10px;
+              font-size: 9px;
               font-weight: 800;
               color: #111;
               text-transform: uppercase;
+              line-height: 1.1;
             }
             .meta-row {
               display: flex;
               justify-content: space-between;
               align-items: baseline;
-              gap: 2mm;
-              margin-top: 0.8mm;
-              margin-bottom: 1mm;
+              gap: 1.5mm;
+              margin-top: 0.5mm;
+              margin-bottom: 0.5mm;
             }
             .collection {
-              font-size: 7px;
+              font-size: 5.5px;
               font-weight: 600;
               color: #222;
-              line-height: 1.2;
+              line-height: 1.1;
             }
             .sku {
-              font-size: 7.2px;
+              font-size: 6px;
               font-weight: 800;
               color: #111;
               white-space: nowrap;
             }
             svg {
               width: 100% !important;
-              max-width: 33mm !important;
+              max-width: 26mm !important;
               height: auto !important;
               display: block;
               margin: 0 auto;
             }
             .website {
               text-align: center;
-              font-size: 7.2px;
+              font-size: 6.5px;
               font-weight: 700;
               color: #111;
-              margin-top: 1mm;
+              margin-top: 0;
+              line-height: 1.1;
             }
             @media print {
               body {
@@ -193,11 +197,14 @@ const AddProductDashboard = ({ products, onGoToBilling }) => {
                 try {
                   JsBarcode("#bc-" + i, ${safeBarcode}, {
                     format: "CODE128",
-                    width: 1.1,
-                    height: 26,
+                    width: 1.25,
+                    height: 22,
                     displayValue: true,
-                    fontSize: 9,
-                    margin: 2
+                    fontSize: 8,
+                    textMargin: 0,
+                    margin: 1,
+                    marginTop: 1,
+                    marginBottom: 0
                   });
                 } catch (e) {}
               }
