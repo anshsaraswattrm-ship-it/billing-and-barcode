@@ -3,12 +3,8 @@ import JsBarcode from 'jsbarcode';
 
 const BRAND_NAME = 'SHREEDHA';
 const WEBSITE_TEXT = 'www.shreedha.co';
-const COLLECTION_OPTIONS = [
-  'Anti-tarnish gold platted',
-  'White Rhodium AD collection'
-];
 
-const BarcodePreviewCard = ({ value, sku, collectionLabel }) => {
+const BarcodePreviewCard = ({ value, sku }) => {
   const svgRef = useRef(null);
 
   useEffect(() => {
@@ -31,13 +27,12 @@ const BarcodePreviewCard = ({ value, sku, collectionLabel }) => {
 
   return (
     <div className="border border-stone-200 rounded-xl p-2.5 bg-white flex flex-col justify-between shadow-2xs">
-      <div className="w-full">
-        <div className="text-center text-xs font-extrabold text-stone-900 tracking-wide uppercase">
+      <div className="w-full text-center">
+        <div className="text-xs font-extrabold text-stone-900 tracking-wide uppercase">
           {BRAND_NAME}
         </div>
-        <div className="flex items-center justify-between gap-2 mt-0.5 text-[9px]">
-          <span className="font-semibold text-stone-700 truncate">{collectionLabel}</span>
-          <span className="font-extrabold text-stone-900 shrink-0">{sku}</span>
+        <div className="text-[10px] font-bold text-stone-700 mt-0.5">
+          {sku}
         </div>
       </div>
 
@@ -55,12 +50,10 @@ const BarcodePreviewCard = ({ value, sku, collectionLabel }) => {
 const AddProductDashboard = ({ products, onGoToBilling }) => {
   const [printProduct, setPrintProduct] = useState(null);
   const [copies, setCopies] = useState(2);
-  const [selectedCollection, setSelectedCollection] = useState(COLLECTION_OPTIONS[0]);
 
   const openPrintModal = (prod) => {
     setPrintProduct(prod);
     setCopies(2);
-    setSelectedCollection(COLLECTION_OPTIONS[0]);
   };
 
   const stickerCount = Math.max(1, Math.min(50, parseInt(copies, 10) || 2));
@@ -90,10 +83,7 @@ const AddProductDashboard = ({ products, onGoToBilling }) => {
         (_, i) => `
         <div class="label">
           <div class="brand">${BRAND_NAME}</div>
-          <div class="meta-row">
-            <span class="collection">${selectedCollection}</span>
-            <span class="sku">${printProduct.sku}</span>
-          </div>
+          <div class="sku">${printProduct.sku}</div>
           <svg id="bc-${i}"></svg>
           <div class="website">${WEBSITE_TEXT}</div>
         </div>
@@ -122,45 +112,34 @@ const AddProductDashboard = ({ products, onGoToBilling }) => {
               flex-wrap: wrap;
               justify-content: center;
               align-content: flex-start;
-              gap: 3mm;
+              gap: 0;
             }
             .label {
-              width: 35mm;
-              padding: 1.5mm;
+              width: 32mm;
+              padding: 1.2mm;
               border: 1px dashed #999;
               display: flex;
               flex-direction: column;
-              align-items: stretch;
+              align-items: center;
               justify-content: space-between;
               break-inside: avoid;
             }
             .brand {
               text-align: center;
-              font-size: 9px;
+              font-size: 8.5px;
               font-weight: 800;
               color: #111;
               text-transform: uppercase;
               line-height: 1.1;
             }
-            .meta-row {
-              display: flex;
-              justify-content: space-between;
-              align-items: center;
-              gap: 1mm;
+            .sku {
+              text-align: center;
+              font-size: 6px;
+              font-weight: 700;
+              color: #222;
               margin-top: 0.4mm;
               margin-bottom: 0.4mm;
-            }
-            .collection {
-              font-size: 4.5px;
-              font-weight: 600;
-              color: #222;
               line-height: 1.1;
-            }
-            .sku {
-              font-size: 5px;
-              font-weight: 700;
-              color: #111;
-              white-space: nowrap;
             }
             svg {
               width: 100% !important;
@@ -171,7 +150,7 @@ const AddProductDashboard = ({ products, onGoToBilling }) => {
             }
             .website {
               text-align: center;
-              font-size: 6.5px;
+              font-size: 6px;
               font-weight: 700;
               color: #111;
               margin-top: 0;
@@ -226,13 +205,13 @@ const AddProductDashboard = ({ products, onGoToBilling }) => {
         <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-stone-100">
           <div>
             <div className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-extrabold uppercase tracking-wider mb-1">
-              4×6 Label Layout • 2-Up Centered
+              4×6 Label Layout • Compact Tags
             </div>
             <h2 className="text-lg font-extrabold text-stone-900">
               Barcode Label Studio
             </h2>
             <p className="text-xs text-stone-500">
-              Select product &amp; collection to print 2-up centered tags
+              Select product to print compact barcode tags
             </p>
           </div>
 
@@ -341,7 +320,7 @@ const AddProductDashboard = ({ products, onGoToBilling }) => {
                   Print Tag — {BRAND_NAME} ({printProduct.sku})
                 </h3>
                 <p className="text-xs text-stone-500">
-                  4×6 layout • 2 tags per row centered • {WEBSITE_TEXT}
+                  4×6 layout • Compact tags • {WEBSITE_TEXT}
                 </p>
               </div>
               <button
@@ -355,23 +334,6 @@ const AddProductDashboard = ({ products, onGoToBilling }) => {
 
             <div className="p-4 bg-stone-50 border-b border-stone-200 flex flex-wrap items-end justify-between gap-4 text-xs">
               <div className="flex flex-wrap items-end gap-3">
-                <div>
-                  <label className="block font-bold uppercase text-stone-700 mb-1">
-                    Collection Line
-                  </label>
-                  <select
-                    value={selectedCollection}
-                    onChange={(e) => setSelectedCollection(e.target.value)}
-                    className="bg-white border border-stone-300 rounded-lg px-3 py-1.5 font-bold text-stone-900 outline-none cursor-pointer"
-                  >
-                    {COLLECTION_OPTIONS.map((opt) => (
-                      <option key={opt} value={opt}>
-                        {opt}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
                 <div>
                   <label className="block font-bold uppercase text-stone-700 mb-1">
                     Tags Count
@@ -420,7 +382,6 @@ const AddProductDashboard = ({ products, onGoToBilling }) => {
                     key={`${printProduct._id}-${i}`}
                     value={printProduct.barcode}
                     sku={printProduct.sku}
-                    collectionLabel={selectedCollection}
                   />
                 ))}
               </div>
