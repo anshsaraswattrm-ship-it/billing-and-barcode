@@ -145,20 +145,20 @@ const AddProductDashboard = ({ products, onGoToBilling }) => {
             .meta-row {
               display: flex;
               justify-content: space-between;
-              align-items: baseline;
-              gap: 1.5mm;
-              margin-top: 0.5mm;
-              margin-bottom: 0.5mm;
+              align-items: center;
+              gap: 1mm;
+              margin-top: 0.4mm;
+              margin-bottom: 0.4mm;
             }
             .collection {
-              font-size: 5.5px;
+              font-size: 4.5px;
               font-weight: 600;
               color: #222;
               line-height: 1.1;
             }
             .sku {
-              font-size: 6px;
-              font-weight: 800;
+              font-size: 5px;
+              font-weight: 700;
               color: #111;
               white-space: nowrap;
             }
