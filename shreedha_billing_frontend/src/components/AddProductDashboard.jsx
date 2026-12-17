@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import JsBarcode from 'jsbarcode';
 
-const BRAND_NAME = 'Shreedha';
+const BRAND_NAME = 'SHREEDHA';
 const WEBSITE_TEXT = 'www.shreedha.co';
 const COLLECTION_OPTIONS = [
   'Anti-tarnish gold platted',
@@ -30,7 +30,7 @@ const BarcodePreviewCard = ({ value, sku, collectionLabel }) => {
   return (
     <div className="border border-stone-200 rounded-xl p-3 bg-white flex flex-col justify-between shadow-2xs">
       <div className="w-full">
-        <div className="text-center text-xs font-extrabold text-stone-900 tracking-wide">
+        <div className="text-center text-xs font-extrabold text-stone-900 tracking-wide uppercase">
           {BRAND_NAME}
         </div>
         <div className="flex items-center justify-between gap-2 mt-1 text-[10px]">
@@ -123,7 +123,7 @@ const AddProductDashboard = ({ products, onGoToBilling }) => {
               gap: 3mm;
             }
             .label {
-              width: 44mm;
+              width: 40mm;
               padding: 2mm;
               border: 1px dashed #999;
               display: flex;
@@ -137,6 +137,7 @@ const AddProductDashboard = ({ products, onGoToBilling }) => {
               font-size: 10px;
               font-weight: 800;
               color: #111;
+              text-transform: uppercase;
             }
             .meta-row {
               display: flex;
@@ -147,27 +148,27 @@ const AddProductDashboard = ({ products, onGoToBilling }) => {
               margin-bottom: 1mm;
             }
             .collection {
-              font-size: 7.2px;
+              font-size: 7px;
               font-weight: 600;
               color: #222;
               line-height: 1.2;
             }
             .sku {
-              font-size: 7.5px;
+              font-size: 7.2px;
               font-weight: 800;
               color: #111;
               white-space: nowrap;
             }
             svg {
               width: 100% !important;
-              max-width: 40mm !important;
+              max-width: 33mm !important;
               height: auto !important;
               display: block;
               margin: 0 auto;
             }
             .website {
               text-align: center;
-              font-size: 7.5px;
+              font-size: 7.2px;
               font-weight: 700;
               color: #111;
               margin-top: 1mm;
@@ -192,11 +193,11 @@ const AddProductDashboard = ({ products, onGoToBilling }) => {
                 try {
                   JsBarcode("#bc-" + i, ${safeBarcode}, {
                     format: "CODE128",
-                    width: 1.35,
+                    width: 1.1,
                     height: 26,
                     displayValue: true,
                     fontSize: 9,
-                    margin: 1
+                    margin: 2
                   });
                 } catch (e) {}
               }
