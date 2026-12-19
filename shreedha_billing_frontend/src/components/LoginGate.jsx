@@ -1,14 +1,9 @@
 import React, { useRef, useState } from 'react';
 
 const PANEL_BOXES = [
-  { username: 'offline',  label: 'Offline Store',      badge: 'POS + PDF' },
-  { username: 'flipkart', label: 'Flipkart',           badge: 'Panel' },
-  { username: 'amazon',   label: 'Amazon',             badge: 'Panel' },
-  { username: 'myntra',   label: 'Myntra',             badge: 'Panel' },
-  { username: 'website',  label: 'Website',            badge: 'Panel' },
-  { username: 'gifts',    label: 'Gifts / Influencer', badge: 'Free ₹0' },
-  { username: 'admin',    label: 'Admin',              badge: 'Full Access' },
-  { username: 'it',       label: 'IT Department',      badge: 'Full Access' }
+  { username: 'ecom',  label: 'Ecom & Stock',  badge: 'Billing · Barcode · Stock · Return' },
+  { username: 'admin', label: 'Admin',         badge: 'Revenue & Sales Only' },
+  { username: 'it',    label: 'IT Department', badge: 'Full Access (All Tabs)' }
 ];
 
 const LoginGate = ({ apiBase, onLoginSuccess }) => {
@@ -49,11 +44,11 @@ const LoginGate = ({ apiBase, onLoginSuccess }) => {
 
   return (
     <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4 font-sans">
-      <div className="w-full max-w-lg bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-800">
+      <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl overflow-hidden border border-slate-800">
         <div className="bg-[#6B0F1A] px-6 py-5 text-center border-b-4 border-[#C59B38]">
           <h1 className="text-2xl font-black tracking-[0.25em] text-white">SHREEDHA</h1>
           <p className="text-[11px] font-bold text-[#E6CFA0] uppercase tracking-wider mt-1">
-            Select Panel &amp; Enter Password
+            Select Account &amp; Enter Password
           </p>
         </div>
 
@@ -66,9 +61,9 @@ const LoginGate = ({ apiBase, onLoginSuccess }) => {
 
           <div>
             <label className="block font-black uppercase text-slate-600 mb-2">
-              1. Click Your Panel
+              1. Click Your Account
             </label>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <div className="grid grid-cols-1 gap-2">
               {PANEL_BOXES.map((panel) => {
                 const isActive = selectedPanel.username === panel.username;
                 return (
@@ -76,18 +71,16 @@ const LoginGate = ({ apiBase, onLoginSuccess }) => {
                     key={panel.username}
                     type="button"
                     onClick={() => handleSelectBox(panel)}
-                    className={`p-2.5 rounded-xl border-2 text-left transition-all cursor-pointer flex flex-col justify-between ${
+                    className={`p-3 rounded-xl border-2 text-left transition-all cursor-pointer flex items-center justify-between ${
                       isActive
                         ? 'bg-slate-950 text-white border-amber-400 shadow-md'
                         : 'bg-slate-50 text-slate-800 border-slate-200 hover:border-slate-400 hover:bg-slate-100'
                     }`}
                   >
-                    <span className="font-extrabold text-[12px] leading-tight">
-                      {panel.label}
-                    </span>
+                    <span className="font-extrabold text-[13px]">{panel.label}</span>
                     <span
-                      className={`text-[10px] font-bold mt-1 ${
-                        isActive ? 'text-amber-300' : 'text-slate-400'
+                      className={`text-[10px] font-bold ${
+                        isActive ? 'text-amber-300' : 'text-slate-500'
                       }`}
                     >
                       {panel.badge}

@@ -1,28 +1,27 @@
 import React, { useState } from 'react';
 
-const ALL_TABS = [
-  { id: 'billing', label: '1. Billing App & Sale', superOnly: false },
-  { id: 'products', label: '2. Print Barcode', superOnly: true },
-  { id: 'revenue', label: '3. Revenue & Sales', superOnly: true },
-  { id: 'returns', label: '4. Return', superOnly: false }
-];
-
-const Navbar = ({
-  activeTab,
-  onTabChange,
-  headerStats,
-  panelUser,
-  onLogout
-}) => {
+const Navbar = ({ activeTab, onTabChange, headerStats, panelUser, onLogout }) => {
   const [logoError, setLogoError] = useState(false);
 
-  const isSuperUser = panelUser?.channel === 'Admin' || panelUser?.channel === 'IT';
-  const visibleTabs = isSuperUser
-    ? ALL_TABS
-    : ALL_TABS.filter((t) => !t.superOnly).map((t, idx) => ({
-        ...t,
-        label: t.id === 'returns' ? '2. Return' : `${idx + 1}. Billing App & Sale`
-      }));
+  const role = panelUser?.channel;
+
+  const visibleTabs =
+    role === 'Admin'
+      ? [{ id: 'revenue', label: '1. Revenue & Sales' }]
+      : role === 'Ecom'
+        ? [
+            { id: 'billing', label: '1. Billing & Sale' },
+            { id: 'products', label: '2. Print Barcode' },
+            { id: 'stock', label: '3. Stock Manager' },
+            { id: 'returns', label: '4. Return' }
+          ]
+        : [
+            { id: 'billing', label: '1. Billing & Sale' },
+            { id: 'products', label: '2. Print Barcode' },
+            { id: 'stock', label: '3. Stock Manager' },
+            { id: 'returns', label: '4. Return' },
+            { id: 'revenue', label: '5. Revenue & Sales' }
+          ];
 
   return (
     <header className="bg-slate-950 text-white border-b border-slate-800 sticky top-0 z-30 shadow-sm">
@@ -42,7 +41,6 @@ const Navbar = ({
           )}
         </div>
 
-        {/* Role-Based Navigation Tabs */}
         <nav className="bg-slate-900 p-1 rounded-xl border border-slate-800 flex flex-wrap items-center gap-1">
           {visibleTabs.map((tab) => (
             <button
@@ -60,14 +58,11 @@ const Navbar = ({
           ))}
         </nav>
 
-        {/* Channel-Specific Top-Right Stats + User Badge */}
         <div className="flex flex-wrap items-center gap-2.5 text-xs tabular-nums shrink-0">
           {headerStats && (
             <div className="bg-slate-900 border border-slate-800 px-3.5 py-1.5 rounded-xl flex items-center gap-2">
               <span className="text-slate-400 font-semibold">{headerStats.label}:</span>
-              <span className="font-extrabold text-emerald-400">
-                {headerStats.units} pcs
-              </span>
+              <span className="font-extrabold text-emerald-400">{headerStats.units} pcs</span>
               <span className="text-slate-600">·</span>
               <span className="font-extrabold text-amber-300">
                 ₹{Math.round(headerStats.revenue || 0).toLocaleString('en-IN')}
@@ -78,7 +73,7 @@ const Navbar = ({
           {panelUser && (
             <div className="bg-emerald-950/80 border border-emerald-700/60 px-3 py-1.5 rounded-xl flex items-center gap-2">
               <span className="font-extrabold text-emerald-300 uppercase text-[11px]">
-                {panelUser.channel}
+                {role === 'Ecom' ? 'Ecom & Stock' : role}
               </span>
               <button
                 type="button"

@@ -6,6 +6,7 @@ import AddProductDashboard from './components/AddProductDashboard';
 import PreviousBillsModal from './components/PreviousBillsModal';
 import RevenueSalesDashboard from './components/RevenueSalesDashboard';
 import SalesReturnDashboard from './components/SalesReturnDashboard';
+import StockManagerDashboard from './components/StockManagerDashboard';
 
 const API =
   (import.meta.env.VITE_API_URL && import.meta.env.VITE_API_URL.replace(/\/+$/, '')) ||
@@ -13,10 +14,10 @@ const API =
 
 const SALE_CHANNELS = [
   'Offline Store',
-  'Flipkart',
-  'Amazon',
-  'Myntra',
   'Website',
+  'Amazon',
+  'Flipkart',
+  'Myntra',
   'Gifts / Influencer'
 ];
 
@@ -32,7 +33,16 @@ function App() {
     }
   });
 
-  const [activeTab, setActiveTab] = useState('billing');
+  const [activeTab, setActiveTab] = useState(() => {
+    try {
+      const saved = localStorage.getItem('shreedha_panel_user');
+      const u = saved ? JSON.parse(saved) : null;
+      return u?.channel === 'Admin' ? 'revenue' : 'billing';
+    } catch {
+      return 'billing';
+    }
+  });
+
   const [selectedSaleChannel, setSelectedSaleChannel] = useState('Offline Store');
   const [selectedBatch, setSelectedBatch] = useState('all');
 
@@ -65,7 +75,10 @@ function App() {
 
   const [nowClock, setNowClock] = useState(() => new Date());
 
-  const isSuperUser = panelUser?.channel === 'Admin' || panelUser?.channel === 'IT';
+  const role = panelUser?.channel;
+  const isAdminOnly = role === 'Admin';
+  const canViewRevenue = role === 'Admin' || role === 'IT';
+  const canUseOps = role === 'IT' || role === 'Ecom';
 
   useEffect(() => {
     const timer = setInterval(() => setNowClock(new Date()), 1000);
@@ -73,18 +86,18 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (panelUser) {
-      setSelectedSaleChannel(isSuperUser ? 'Offline Store' : panelUser.channel);
-      if (!isSuperUser && (activeTab === 'products' || activeTab === 'revenue')) {
-        setActiveTab('billing');
-      }
+    if (!panelUser) return;
+    if (isAdminOnly && activeTab !== 'revenue') {
+      setActiveTab('revenue');
+    } else if (!canViewRevenue && activeTab === 'revenue') {
+      setActiveTab('billing');
     }
-  }, [panelUser, isSuperUser]);
+  }, [panelUser, isAdminOnly, canViewRevenue, activeTab]);
 
   const handleLoginSuccess = (user) => {
     localStorage.setItem('shreedha_panel_user', JSON.stringify(user));
     setPanelUser(user);
-    setActiveTab('billing');
+    setActiveTab(user.channel === 'Admin' ? 'revenue' : 'billing');
   };
 
   const handleLogout = () => {
@@ -96,9 +109,8 @@ function App() {
   };
 
   const handleTabChange = (tabId) => {
-    if (!isSuperUser && (tabId === 'products' || tabId === 'revenue')) {
-      return;
-    }
+    if (isAdminOnly && tabId !== 'revenue') return;
+    if (!canViewRevenue && tabId === 'revenue') return;
     setActiveTab(tabId);
   };
 
@@ -138,10 +150,20 @@ function App() {
   };
 
   const handleAddProduct = async (payload) => {
+    const fd = new FormData();
+    fd.append('sku', payload.sku);
+    fd.append('productCode', payload.productCode || '');
+    fd.append('barcode', payload.barcode || '');
+    fd.append('costPrice', payload.costPrice);
+    fd.append('price', payload.price);
+    fd.append('stock', payload.stock);
+    if (payload.imageFile) {
+      fd.append('image', payload.imageFile);
+    }
+
     const res = await fetch(`${API}/product/add`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
+      body: fd
     });
     const data = await res.json();
     if (!res.ok) return alert(data.message || 'Failed to add product');
@@ -245,7 +267,7 @@ function App() {
   const headerStats = useMemo(() => {
     if (!panelUser) return null;
 
-    if (isSuperUser) {
+    if (canViewRevenue) {
       return {
         label: 'Total Sales',
         units: analytics?.kpis?.totalNetUnits ?? totalOfflineUnitsSold,
@@ -253,29 +275,13 @@ function App() {
       };
     }
 
-    const chStat = analytics?.channels?.find((c) => c.channel === panelUser.channel);
-    if (chStat) {
-      return {
-        label: panelUser.channel,
-        units: chStat.netUnits ?? 0,
-        revenue: chStat.netRevenue ?? 0
-      };
-    }
-
-    if (panelUser.channel === 'Offline Store') {
-      return {
-        label: 'Offline Store',
-        units: totalOfflineUnitsSold,
-        revenue: totalOfflineRevenue
-      };
-    }
-
+    const chStat = analytics?.channels?.find((c) => c.channel === selectedSaleChannel);
     return {
-      label: panelUser.channel,
-      units: 0,
-      revenue: 0
+      label: selectedSaleChannel,
+      units: chStat?.netUnits ?? 0,
+      revenue: chStat?.netRevenue ?? 0
     };
-  }, [panelUser, isSuperUser, analytics, totalOfflineUnitsSold, totalOfflineRevenue]);
+  }, [panelUser, canViewRevenue, analytics, selectedSaleChannel, totalOfflineUnitsSold, totalOfflineRevenue]);
 
   if (!panelUser) {
     return <LoginGate apiBase={API} onLoginSuccess={handleLoginSuccess} />;
@@ -463,28 +469,34 @@ function App() {
       />
 
       <main className="flex-1 p-4 md:p-5 max-w-[1640px] w-full mx-auto space-y-4 tabular-nums">
-        {isSuperUser && activeTab === 'products' ? (
+        {canUseOps && activeTab === 'products' ? (
           <AddProductDashboard
             products={products}
             onGoToBilling={() => setActiveTab('billing')}
           />
-        ) : isSuperUser && activeTab === 'revenue' ? (
+        ) : canUseOps && activeTab === 'stock' ? (
+          <StockManagerDashboard
+            products={products}
+            onAddProduct={handleAddProduct}
+            onRestockProduct={handleRestockProduct}
+            onMarkDefective={handleMarkDefective}
+          />
+        ) : canViewRevenue && activeTab === 'revenue' ? (
           <RevenueSalesDashboard
             analytics={analytics}
             loading={loadingAnalytics}
             products={products}
             selectedBatch={selectedBatch}
             onBatchChange={handleBatchChange}
-            onGoToReturns={() => setActiveTab('returns')}
+            onGoToReturns={() => setActiveTab(canUseOps ? 'returns' : 'revenue')}
             onAddProduct={handleAddProduct}
             onRestockProduct={handleRestockProduct}
             onMarkDefective={handleMarkDefective}
           />
-        ) : activeTab === 'returns' ? (
+        ) : canUseOps && activeTab === 'returns' ? (
           <SalesReturnDashboard
             products={products}
             recentTransactions={analytics?.recentTransactions || []}
-            panelUser={panelUser}
             onRecordTransaction={handleRecordTransaction}
           />
         ) : (
@@ -727,29 +739,25 @@ function App() {
 
                   <div className="p-4 flex-1 flex flex-col justify-between gap-4 text-[13px]">
                     <div className="space-y-3.5">
-                      {/* Channel Indicator / Super User Switcher */}
+                      {/* Channel Switcher (Ecom & IT) */}
                       <div>
                         <label className="block text-[11px] font-black uppercase text-slate-600 mb-1.5">
-                          Active Sale Channel{' '}
-                          {isSuperUser ? `(${panelUser.channel} Switch)` : '(Locked by Login)'}
+                          Select Sale Channel
                         </label>
-                        {isSuperUser ? (
-                          <select
-                            value={selectedSaleChannel}
-                            onChange={(e) => setSelectedSaleChannel(e.target.value)}
-                            className="w-full bg-amber-50 border-2 border-slate-900 rounded-lg px-3 py-2 text-[13px] font-black text-slate-950 outline-none cursor-pointer"
-                          >
-                            {SALE_CHANNELS.map((ch) => (
-                              <option key={ch} value={ch}>
-                                {ch}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
-                          <div className="w-full bg-slate-900 text-amber-300 rounded-lg px-3.5 py-2.5 text-center font-black uppercase tracking-wider">
-                            {selectedSaleChannel}
-                          </div>
-                        )}
+                        <select
+                          value={selectedSaleChannel}
+                          onChange={(e) => {
+                            setSelectedSaleChannel(e.target.value);
+                            setCart([]);
+                          }}
+                          className="w-full bg-amber-50 border-2 border-slate-900 rounded-lg px-3 py-2 text-[13px] font-black text-slate-950 outline-none cursor-pointer"
+                        >
+                          {SALE_CHANNELS.map((ch) => (
+                            <option key={ch} value={ch}>
+                              {ch}
+                            </option>
+                          ))}
+                        </select>
                       </div>
 
                       {isOfflineMode ? (
@@ -944,10 +952,9 @@ function App() {
               </div>
             </div>
 
-            {/* Bottom Section: Photoshoot & Gift Tracker (in Gift/Influencer mode) OR Stock Register (in other modes) */}
+            {/* Bottom Section: Photoshoot & Gift Tracker (in Gift/Influencer mode) OR Stock Register */}
             {isGiftMode ? (
               <div className="space-y-4">
-                {/* Photoshoot Temporary Tracker with "Aa Gaya" Return Button */}
                 <div className="bg-white border border-amber-300 rounded-xl shadow-2xs overflow-hidden">
                   <div className="bg-amber-50 border-b border-amber-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-[13px]">
                     <span className="font-black uppercase tracking-wider text-amber-950">
@@ -1037,7 +1044,6 @@ function App() {
                   </div>
                 </div>
 
-                {/* Recent Gifts & Influencer Log */}
                 <div className="bg-white border border-slate-300 rounded-xl shadow-2xs overflow-hidden">
                   <div className="bg-purple-50 border-b border-purple-200 px-4 py-3 flex items-center justify-between text-[13px]">
                     <span className="font-black uppercase tracking-wider text-purple-950">
@@ -1088,7 +1094,6 @@ function App() {
                 </div>
               </div>
             ) : (
-              /* Bottom Stock Register (for Offline, Amazon, Flipkart, Myntra, Website) */
               <div className="bg-white border border-slate-300 rounded-xl shadow-2xs overflow-hidden">
                 <div className="bg-slate-100 border-b border-slate-300 px-4 py-3 flex items-center justify-between text-[13px]">
                   <span className="font-black uppercase tracking-wider text-slate-800">
@@ -1110,7 +1115,7 @@ function App() {
                         <th className="py-2.5 px-4">Barcode</th>
                         <th className="py-2.5 px-4 text-right">Rate (₹)</th>
                         <th className="py-2.5 px-4 text-center">Stock</th>
-                        {(isSuperUser || isOfflineMode) && (
+                        {(canViewRevenue || isOfflineMode) && (
                           <th className="py-2.5 px-4 text-center">Offline Sold</th>
                         )}
                       </tr>
@@ -1128,7 +1133,7 @@ function App() {
                           <td className="py-2.5 px-4 text-center font-extrabold text-sky-800">
                             {p.stock}
                           </td>
-                          {(isSuperUser || isOfflineMode) && (
+                          {(canViewRevenue || isOfflineMode) && (
                             <td className="py-2.5 px-4 text-center font-extrabold text-emerald-700">
                               {p.offlineSold}
                             </td>
