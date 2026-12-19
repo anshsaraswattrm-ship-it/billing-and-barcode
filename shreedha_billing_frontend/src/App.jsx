@@ -3,6 +3,8 @@ import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import AddProductDashboard from './components/AddProductDashboard';
 import PreviousBillsModal from './components/PreviousBillsModal';
+import RevenueSalesDashboard from './components/RevenueSalesDashboard';
+import SalesReturnDashboard from './components/SalesReturnDashboard';
 
 const API =
   (import.meta.env.VITE_API_URL && import.meta.env.VITE_API_URL.replace(/\/+$/, '')) ||
@@ -15,6 +17,9 @@ function App() {
   const [products, setProducts] = useState([]);
   const [totalOfflineUnitsSold, setTotalOfflineUnitsSold] = useState(0);
   const [totalOfflineRevenue, setTotalOfflineRevenue] = useState(0);
+
+  const [analytics, setAnalytics] = useState(null);
+  const [loadingAnalytics, setLoadingAnalytics] = useState(false);
 
   const [barcode, setBarcode] = useState('');
   const [scanMsg, setScanMsg] = useState('');
@@ -52,6 +57,57 @@ function App() {
     }
   };
 
+  const loadAnalytics = async () => {
+    setLoadingAnalytics(true);
+    try {
+      const res = await fetch(`${API}/analytics`);
+      const data = await res.json();
+      if (res.ok) {
+        setAnalytics(data);
+      }
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setLoadingAnalytics(false);
+    }
+  };
+
+  const handleRecordTransaction = async (payload) => {
+    try {
+      const res = await fetch(`${API}/transaction`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.message || 'Transaction failed');
+        return;
+      }
+      await Promise.all([loadProducts(), loadAnalytics()]);
+    } catch {
+      alert('Backend server not reachable');
+    }
+  };
+
+  const handleUpdatePackaging = async (payload) => {
+    try {
+      const res = await fetch(`${API}/packaging`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.message || 'Failed to update packaging');
+        return;
+      }
+      await loadAnalytics();
+    } catch {
+      alert('Backend server not reachable');
+    }
+  };
+
   const openPreviousBills = async () => {
     setShowPrevBills(true);
     setLoadingBills(true);
@@ -70,11 +126,14 @@ function App() {
 
   useEffect(() => {
     loadProducts();
+    loadAnalytics();
   }, []);
 
   useEffect(() => {
     if (activeTab === 'billing') {
       scannerRef.current?.focus();
+    } else if (activeTab === 'revenue' || activeTab === 'sales-return') {
+      loadAnalytics();
     }
   }, [activeTab]);
 
@@ -181,6 +240,8 @@ function App() {
         setPreviousBills((prev) => [data.bill, ...prev]);
       }
 
+      loadAnalytics();
+
       setBillSentBanner(
         data.bill?.billNo ? `Bill Sent (#${data.bill.billNo})` : 'Bill Sent'
       );
@@ -213,6 +274,19 @@ function App() {
           <AddProductDashboard
             products={products}
             onGoToBilling={() => setActiveTab('billing')}
+          />
+        ) : activeTab === 'revenue' ? (
+          <RevenueSalesDashboard
+            analytics={analytics}
+            loading={loadingAnalytics}
+            onGoToSalesReturn={() => setActiveTab('sales-return')}
+            onUpdatePackaging={handleUpdatePackaging}
+          />
+        ) : activeTab === 'sales-return' ? (
+          <SalesReturnDashboard
+            products={products}
+            recentTransactions={analytics?.recentTransactions || []}
+            onRecordTransaction={handleRecordTransaction}
           />
         ) : (
           <>
