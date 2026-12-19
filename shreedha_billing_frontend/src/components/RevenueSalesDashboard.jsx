@@ -5,7 +5,8 @@ const CHANNEL_COLORS = {
   Flipkart: '#0284c7',
   Myntra: '#db2777',
   Website: '#9f1239',
-  'Offline Store': '#059669'
+  'Offline Store': '#059669',
+  'Gifts / Influencer': '#7c3aed'
 };
 
 const CHANNEL_BADGES = {
@@ -13,7 +14,8 @@ const CHANNEL_BADGES = {
   Flipkart: 'bg-sky-50 text-sky-800 border-sky-200',
   Myntra: 'bg-pink-50 text-pink-800 border-pink-200',
   Website: 'bg-rose-50 text-rose-800 border-rose-200',
-  'Offline Store': 'bg-emerald-50 text-emerald-800 border-emerald-200'
+  'Offline Store': 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  'Gifts / Influencer': 'bg-purple-50 text-purple-800 border-purple-200'
 };
 
 const buildConicGradient = (segments) => {
@@ -144,7 +146,7 @@ const RevenueSalesDashboard = ({ analytics, loading, onGoToReturns }) => {
         <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs">
           <h3 className="text-sm font-extrabold text-slate-900">Channel Revenue Pie Share</h3>
           <p className="text-xs text-slate-500 mb-5">
-            Revenue distribution across Amazon, Flipkart, Myntra, Website, and Offline Store
+            Revenue distribution across Amazon, Flipkart, Myntra, Website, Offline Store &amp; Gifts
           </p>
           <div className="flex flex-col sm:flex-row items-center gap-6">
             <div
@@ -237,7 +239,7 @@ const RevenueSalesDashboard = ({ analytics, loading, onGoToReturns }) => {
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
           {channels.map((c) => (
             <div
               key={c.channel}

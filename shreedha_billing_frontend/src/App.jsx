@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import LoginGate from './components/LoginGate';
@@ -11,7 +11,14 @@ const API =
   (import.meta.env.VITE_API_URL && import.meta.env.VITE_API_URL.replace(/\/+$/, '')) ||
   'http://localhost:5050/api/pos';
 
-const SALE_CHANNELS = ['Offline Store', 'Flipkart', 'Amazon', 'Myntra', 'Website'];
+const SALE_CHANNELS = [
+  'Offline Store',
+  'Flipkart',
+  'Amazon',
+  'Myntra',
+  'Website',
+  'Gifts / Influencer'
+];
 
 function App() {
   const scannerRef = useRef(null);
@@ -52,6 +59,8 @@ function App() {
 
   const [nowClock, setNowClock] = useState(() => new Date());
 
+  const isSuperUser = panelUser?.channel === 'Admin' || panelUser?.channel === 'IT';
+
   useEffect(() => {
     const timer = setInterval(() => setNowClock(new Date()), 1000);
     return () => clearInterval(timer);
@@ -59,15 +68,17 @@ function App() {
 
   useEffect(() => {
     if (panelUser) {
-      setSelectedSaleChannel(
-        panelUser.channel === 'Admin' ? 'Offline Store' : panelUser.channel
-      );
+      setSelectedSaleChannel(isSuperUser ? 'Offline Store' : panelUser.channel);
+      if (!isSuperUser && (activeTab === 'products' || activeTab === 'revenue')) {
+        setActiveTab('billing');
+      }
     }
-  }, [panelUser]);
+  }, [panelUser, isSuperUser]);
 
   const handleLoginSuccess = (user) => {
     localStorage.setItem('shreedha_panel_user', JSON.stringify(user));
     setPanelUser(user);
+    setActiveTab('billing');
   };
 
   const handleLogout = () => {
@@ -75,6 +86,14 @@ function App() {
     setPanelUser(null);
     setCart([]);
     setBillSentBanner('');
+    setActiveTab('billing');
+  };
+
+  const handleTabChange = (tabId) => {
+    if (!isSuperUser && (tabId === 'products' || tabId === 'revenue')) {
+      return;
+    }
+    setActiveTab(tabId);
   };
 
   const loadProducts = async () => {
@@ -156,12 +175,47 @@ function App() {
     }
   }, [activeTab, panelUser]);
 
+  const headerStats = useMemo(() => {
+    if (!panelUser) return null;
+
+    if (isSuperUser) {
+      return {
+        label: 'Total Sales',
+        units: analytics?.kpis?.totalNetUnits ?? totalOfflineUnitsSold,
+        revenue: analytics?.kpis?.totalRevenue ?? totalOfflineRevenue
+      };
+    }
+
+    const chStat = analytics?.channels?.find((c) => c.channel === panelUser.channel);
+    if (chStat) {
+      return {
+        label: panelUser.channel,
+        units: chStat.netUnits ?? 0,
+        revenue: chStat.netRevenue ?? 0
+      };
+    }
+
+    if (panelUser.channel === 'Offline Store') {
+      return {
+        label: 'Offline Store',
+        units: totalOfflineUnitsSold,
+        revenue: totalOfflineRevenue
+      };
+    }
+
+    return {
+      label: panelUser.channel,
+      units: 0,
+      revenue: 0
+    };
+  }, [panelUser, isSuperUser, analytics, totalOfflineUnitsSold, totalOfflineRevenue]);
+
   if (!panelUser) {
     return <LoginGate apiBase={API} onLoginSuccess={handleLoginSuccess} />;
   }
 
   const isOfflineMode = selectedSaleChannel === 'Offline Store';
-  const isAdmin = panelUser.channel === 'Admin';
+  const isGiftMode = selectedSaleChannel === 'Gifts / Influencer';
 
   const handleScan = async (e) => {
     e.preventDefault();
@@ -189,14 +243,18 @@ function App() {
             productId: item._id,
             sku: item.sku,
             barcode: item.barcode,
-            price: item.price,
+            price: isGiftMode ? 0 : item.price,
             stock: item.stock,
             qty: 1
           }
         ];
       });
 
-      setScanMsg(`SCANNED (${selectedSaleChannel}): ${item.sku} | ${item.barcode} | ₹${item.price}`);
+      setScanMsg(
+        `SCANNED (${selectedSaleChannel}): ${item.sku} | ${item.barcode} | ₹${
+          isGiftMode ? 0 : item.price
+        }`
+      );
       setBarcode('');
     } catch {
       setScanMsg('Backend server not reachable');
@@ -213,7 +271,7 @@ function App() {
           return { ...c, qty: Math.max(1, parseInt(value, 10) || 1) };
         }
         if (field === 'price') {
-          return { ...c, price: Math.max(0, parseFloat(value) || 0) };
+          return { ...c, price: isGiftMode ? 0 : Math.max(0, parseFloat(value) || 0) };
         }
         return { ...c, [field]: value };
       })
@@ -231,7 +289,9 @@ function App() {
     scannerRef.current?.focus();
   };
 
-  const subtotal = cart.reduce((sum, i) => sum + (Number(i.price) || 0) * i.qty, 0);
+  const subtotal = isGiftMode
+    ? 0
+    : cart.reduce((sum, i) => sum + (Number(i.price) || 0) * i.qty, 0);
   const discNum = Math.max(0, parseFloat(discount) || 0);
   const grandTotal = Math.max(0, subtotal - (isOfflineMode ? discNum : 0));
   const totalQtyInCart = cart.reduce((sum, i) => sum + i.qty, 0);
@@ -272,13 +332,12 @@ function App() {
           data.bill?.billNo ? `Offline Bill Sent (#${data.bill.billNo})` : 'Offline Bill Sent'
         );
       } else {
-        // Online Channel Sale (Flipkart / Amazon / Myntra / Website)
         const res = await fetch(`${API}/channel-sale`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             channel: selectedSaleChannel,
-            items: cart
+            items: cart.map((c) => ({ ...c, price: isGiftMode ? 0 : c.price }))
           })
         });
         const data = await res.json();
@@ -286,11 +345,11 @@ function App() {
 
         await loadProducts();
         setBillSentBanner(
-          `${selectedSaleChannel} Sale Saved (${totalQtyInCart} pcs · ₹${grandTotal.toLocaleString('en-IN')})`
+          `${selectedSaleChannel} Saved (${totalQtyInCart} pcs · ₹${grandTotal.toLocaleString('en-IN')})`
         );
       }
 
-      loadAnalytics();
+      await loadAnalytics();
       setCart([]);
       setCustomerName('');
       setCustomerPhone('');
@@ -309,20 +368,19 @@ function App() {
     <div className="min-h-screen flex flex-col bg-[#eef1f5] text-slate-900 font-sans">
       <Navbar
         activeTab={activeTab}
-        onTabChange={setActiveTab}
-        totalOfflineUnitsSold={totalOfflineUnitsSold}
-        totalOfflineRevenue={totalOfflineRevenue}
+        onTabChange={handleTabChange}
+        headerStats={headerStats}
         panelUser={panelUser}
         onLogout={handleLogout}
       />
 
       <main className="flex-1 p-4 md:p-5 max-w-[1640px] w-full mx-auto space-y-4 tabular-nums">
-        {activeTab === 'products' ? (
+        {isSuperUser && activeTab === 'products' ? (
           <AddProductDashboard
             products={products}
             onGoToBilling={() => setActiveTab('billing')}
           />
-        ) : activeTab === 'revenue' ? (
+        ) : isSuperUser && activeTab === 'revenue' ? (
           <RevenueSalesDashboard
             analytics={analytics}
             loading={loadingAnalytics}
@@ -417,7 +475,7 @@ function App() {
                 <div className="bg-slate-900 text-white px-4 py-3 flex items-center justify-between gap-2 text-xs sm:text-[13px] font-extrabold uppercase tracking-wider">
                   <span>{selectedSaleChannel} — Itemised Sale Sheet</span>
                   <span className="text-amber-300 text-[11px] sm:text-xs">
-                    Qty &amp; Rate Editable • Auto ₹45/pc Packaging
+                    {isGiftMode ? 'Free Dispatch (₹0)' : 'Qty & Rate Editable'} • Auto ₹45/pc Packaging
                   </span>
                 </div>
 
@@ -437,7 +495,8 @@ function App() {
                     </thead>
                     <tbody className="divide-y divide-slate-200 bg-white">
                       {cart.map((c, idx) => {
-                        const lineTotal = (Number(c.price) || 0) * c.qty;
+                        const effectivePrice = isGiftMode ? 0 : Number(c.price) || 0;
+                        const lineTotal = effectivePrice * c.qty;
                         return (
                           <tr key={c.productId} className="hover:bg-amber-50/40 transition-colors">
                             <td className="py-2.5 px-3 font-bold text-slate-500">{idx + 1}</td>
@@ -473,11 +532,12 @@ function App() {
                                 type="number"
                                 min="0"
                                 step="0.01"
-                                value={c.price}
+                                disabled={isGiftMode}
+                                value={effectivePrice}
                                 onChange={(e) =>
                                   updateCartField(c.productId, 'price', e.target.value)
                                 }
-                                className="w-24 text-right font-extrabold text-[13px] text-slate-900 bg-white border border-slate-300 rounded px-2 py-1 outline-none focus:border-slate-900"
+                                className="w-24 text-right font-extrabold text-[13px] text-slate-900 bg-white border border-slate-300 rounded px-2 py-1 outline-none focus:border-slate-900 disabled:bg-slate-100 disabled:text-slate-500"
                               />
                             </td>
                             <td className="py-2.5 px-3 text-right font-black text-slate-950">
@@ -537,7 +597,9 @@ function App() {
                 >
                   <div className="bg-slate-900 text-white px-4 py-3 flex items-center justify-between gap-2 text-xs sm:text-[13px] font-extrabold uppercase tracking-wider">
                     <span className="truncate">
-                      {isOfflineMode ? 'Bill & Payment Details' : `${selectedSaleChannel} Sale Dispatch`}
+                      {isOfflineMode
+                        ? 'Bill & Payment Details'
+                        : `${selectedSaleChannel} Dispatch`}
                     </span>
                     {isOfflineMode && (
                       <button
@@ -552,12 +614,13 @@ function App() {
 
                   <div className="p-4 flex-1 flex flex-col justify-between gap-4 text-[13px]">
                     <div className="space-y-3.5">
-                      {/* Channel Indicator / Admin Switcher */}
+                      {/* Channel Indicator / Super User Switcher */}
                       <div>
                         <label className="block text-[11px] font-black uppercase text-slate-600 mb-1.5">
-                          Active Sale Channel {isAdmin ? '(Admin Switch)' : '(Locked by Login)'}
+                          Active Sale Channel{' '}
+                          {isSuperUser ? `(${panelUser.channel} Switch)` : '(Locked by Login)'}
                         </label>
-                        {isAdmin ? (
+                        {isSuperUser ? (
                           <select
                             value={selectedSaleChannel}
                             onChange={(e) => setSelectedSaleChannel(e.target.value)}
@@ -637,6 +700,13 @@ function App() {
                             </div>
                           </div>
                         </>
+                      ) : isGiftMode ? (
+                        <div className="bg-purple-50 border border-purple-200 rounded-xl p-3.5 text-xs text-purple-900 space-y-1">
+                          <div className="font-extrabold">Gifts / Influencer Mode (₹0 Revenue)</div>
+                          <p className="text-purple-800">
+                            Free gifting ke liye items scan karein — revenue <strong>₹0</strong> rahega, stock deduct hoga, aur ₹45/pc packaging charge dashboard mein automatically count hoga.
+                          </p>
+                        </div>
                       ) : (
                         <div className="bg-sky-50 border border-sky-200 rounded-xl p-3.5 text-xs text-sky-900 space-y-1">
                           <div className="font-extrabold">Auto-Sync Mode Active</div>
@@ -671,7 +741,9 @@ function App() {
                         </div>
                         <div className="flex justify-between items-baseline pt-2.5 border-t border-slate-800">
                           <span className="text-[13px] font-black uppercase text-amber-300">
-                            {isOfflineMode ? `Grand Total (${paymentMode})` : `${selectedSaleChannel} Total`}
+                            {isOfflineMode
+                              ? `Grand Total (${paymentMode})`
+                              : `${selectedSaleChannel} Total`}
                           </span>
                           <span className="text-2xl font-black text-amber-300">
                             ₹{grandTotal.toLocaleString('en-IN')}
@@ -688,7 +760,9 @@ function App() {
                           ? 'Saving...'
                           : isOfflineMode
                             ? 'Generate & Send PDF'
-                            : `Record ${selectedSaleChannel} Sale`}
+                            : isGiftMode
+                              ? 'Record Gift / Influencer Dispatch'
+                              : `Record ${selectedSaleChannel} Sale`}
                       </button>
                     </div>
                   </div>
@@ -696,16 +770,18 @@ function App() {
               </div>
             </div>
 
-            {/* Bottom Stock & Sold Register */}
+            {/* Bottom Stock Register */}
             <div className="bg-white border border-slate-300 rounded-xl shadow-2xs overflow-hidden">
               <div className="bg-slate-100 border-b border-slate-300 px-4 py-3 flex items-center justify-between text-[13px]">
                 <span className="font-black uppercase tracking-wider text-slate-800">
-                  Stock &amp; Sold Register ({products.length} SKUs)
+                  Stock Register ({products.length} SKUs)
                 </span>
-                <span className="font-extrabold text-emerald-700">
-                  Offline Sold: {totalOfflineUnitsSold} pcs | ₹
-                  {(totalOfflineRevenue || 0).toLocaleString('en-IN')}
-                </span>
+                {headerStats && (
+                  <span className="font-extrabold text-emerald-700">
+                    {headerStats.label}: {headerStats.units} pcs | ₹
+                    {Math.round(headerStats.revenue || 0).toLocaleString('en-IN')}
+                  </span>
+                )}
               </div>
 
               <div className="overflow-x-auto">
@@ -716,7 +792,9 @@ function App() {
                       <th className="py-2.5 px-4">Barcode</th>
                       <th className="py-2.5 px-4 text-right">Rate (₹)</th>
                       <th className="py-2.5 px-4 text-center">Stock</th>
-                      <th className="py-2.5 px-4 text-center">Offline Sold</th>
+                      {(isSuperUser || isOfflineMode) && (
+                        <th className="py-2.5 px-4 text-center">Offline Sold</th>
+                      )}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -732,9 +810,11 @@ function App() {
                         <td className="py-2.5 px-4 text-center font-extrabold text-sky-800">
                           {p.stock}
                         </td>
-                        <td className="py-2.5 px-4 text-center font-extrabold text-emerald-700">
-                          {p.offlineSold}
-                        </td>
+                        {(isSuperUser || isOfflineMode) && (
+                          <td className="py-2.5 px-4 text-center font-extrabold text-emerald-700">
+                            {p.offlineSold}
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>

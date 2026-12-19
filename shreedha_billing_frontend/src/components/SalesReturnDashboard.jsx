@@ -1,6 +1,13 @@
 import React, { useMemo, useState } from 'react';
 
-const ALL_CHANNELS = ['Amazon', 'Flipkart', 'Myntra', 'Website', 'Offline Store'];
+const ALL_CHANNELS = [
+  'Amazon',
+  'Flipkart',
+  'Myntra',
+  'Website',
+  'Offline Store',
+  'Gifts / Influencer'
+];
 
 const SalesReturnDashboard = ({
   products,
@@ -8,16 +15,15 @@ const SalesReturnDashboard = ({
   panelUser,
   onRecordTransaction
 }) => {
+  const isSuperUser = panelUser?.channel === 'Admin' || panelUser?.channel === 'IT';
+  const isLockedChannel = Boolean(panelUser?.channel) && !isSuperUser;
+
   const [search, setSearch] = useState('');
   const [returnProduct, setReturnProduct] = useState(null);
-  const [channel, setChannel] = useState(
-    panelUser?.channel && panelUser.channel !== 'Admin' ? panelUser.channel : 'Amazon'
-  );
+  const [channel, setChannel] = useState(isLockedChannel ? panelUser.channel : 'Amazon');
   const [qty, setQty] = useState(1);
   const [lossPerPc, setLossPerPc] = useState('');
   const [saving, setSaving] = useState(false);
-
-  const isLockedChannel = panelUser?.channel && panelUser.channel !== 'Admin';
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -31,8 +37,13 @@ const SalesReturnDashboard = ({
   }, [products, search]);
 
   const returnHistory = useMemo(
-    () => recentTransactions.filter((tx) => tx.type === 'Return'),
-    [recentTransactions]
+    () =>
+      recentTransactions.filter(
+        (tx) =>
+          tx.type === 'Return' &&
+          (!isLockedChannel || tx.channel === panelUser.channel)
+      ),
+    [recentTransactions, isLockedChannel, panelUser]
   );
 
   const openReturnModal = (product) => {
