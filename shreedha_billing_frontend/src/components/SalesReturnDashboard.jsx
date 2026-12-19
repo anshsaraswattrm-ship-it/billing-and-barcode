@@ -26,7 +26,7 @@ const SalesReturnDashboard = ({ products, recentTransactions = [], onRecordTrans
     setModalState({ product, type });
     setChannel('Amazon');
     setQty(1);
-    setUnitPrice(String(product.price || ''));
+    setUnitPrice(type === 'Sale' ? String(product.price || '') : '');
     setNote('');
   };
 
@@ -58,7 +58,7 @@ const SalesReturnDashboard = ({ products, recentTransactions = [], onRecordTrans
             Sales &amp; Return Entry (Amazon · Flipkart · Myntra · Website)
           </h2>
           <p className="text-xs text-slate-500">
-            Products &amp; stock locked — sirf Sale aur Return record karein (har entry ka exact price save hota hai)
+            Products &amp; stock locked — sirf Sale aur Return record karein (har entry ka exact price / return loss save hota hai)
           </p>
         </div>
 
@@ -145,7 +145,7 @@ const SalesReturnDashboard = ({ products, recentTransactions = [], onRecordTrans
                 <th className="py-2 px-3">Channel</th>
                 <th className="py-2 px-3 text-center">Type</th>
                 <th className="py-2 px-3 text-center">Qty</th>
-                <th className="py-2 px-3 text-right">Price / Pc</th>
+                <th className="py-2 px-3 text-right">Rate / Loss (₹)</th>
                 <th className="py-2 px-3 text-right">Total</th>
               </tr>
             </thead>
@@ -169,9 +169,15 @@ const SalesReturnDashboard = ({ products, recentTransactions = [], onRecordTrans
                     </span>
                   </td>
                   <td className="py-2 px-3 text-center font-extrabold">{tx.qty}</td>
-                  <td className="py-2 px-3 text-right font-bold">₹{tx.unitPrice}</td>
-                  <td className="py-2 px-3 text-right font-black text-slate-900">
-                    {tx.type === 'Return' ? '-' : ''}₹{tx.totalAmount}
+                  <td className="py-2 px-3 text-right font-bold">
+                    {tx.type === 'Return' ? `Loss ₹${tx.unitPrice}` : `₹${tx.unitPrice}`}
+                  </td>
+                  <td
+                    className={`py-2 px-3 text-right font-black ${
+                      tx.type === 'Return' ? 'text-rose-700' : 'text-slate-900'
+                    }`}
+                  >
+                    {tx.type === 'Return' ? `-₹${tx.totalAmount}` : `₹${tx.totalAmount}`}
                   </td>
                 </tr>
               ))}
@@ -255,13 +261,16 @@ const SalesReturnDashboard = ({ products, recentTransactions = [], onRecordTrans
                 </div>
                 <div>
                   <label className="block font-black uppercase text-slate-600 mb-1">
-                    Selling Price / Pc (₹)
+                    {modalState.type === 'Sale'
+                      ? 'Selling Price / Pc (₹)'
+                      : 'Return Loss / Delivery Fee (₹ / Pc)'}
                   </label>
                   <input
                     type="number"
                     min="0"
                     step="0.01"
                     required
+                    placeholder={modalState.type === 'Sale' ? '0' : 'e.g. 120'}
                     value={unitPrice}
                     onChange={(e) => setUnitPrice(e.target.value)}
                     className="w-full bg-slate-50 border border-slate-300 focus:border-slate-900 rounded-xl px-3 py-2.5 text-sm font-extrabold outline-none"
@@ -269,9 +278,17 @@ const SalesReturnDashboard = ({ products, recentTransactions = [], onRecordTrans
                 </div>
               </div>
 
-              <div className="bg-slate-100 rounded-xl px-4 py-2.5 flex items-center justify-between font-extrabold text-slate-800">
-                <span>Total Entry Amount</span>
-                <span className="text-base text-slate-950">
+              <div
+                className={`rounded-xl px-4 py-2.5 flex items-center justify-between font-extrabold ${
+                  modalState.type === 'Sale'
+                    ? 'bg-slate-100 text-slate-800'
+                    : 'bg-rose-50 text-rose-800 border border-rose-200'
+                }`}
+              >
+                <span>
+                  {modalState.type === 'Sale' ? 'Total Sale Amount' : 'Total Return Loss'}
+                </span>
+                <span className="text-base">
                   ₹{((Number(qty) || 0) * (Number(unitPrice) || 0)).toLocaleString('en-IN')}
                 </span>
               </div>
