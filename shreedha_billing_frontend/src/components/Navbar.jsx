@@ -1,17 +1,19 @@
 import React, { useState } from 'react';
 
 const TABS = [
-  { id: 'billing', label: '1. Billing App' },
+  { id: 'billing', label: '1. Billing App & Sale' },
   { id: 'products', label: '2. Print Barcode' },
   { id: 'revenue', label: '3. Revenue & Sales' },
-  { id: 'sales-return', label: '4. Sales & Return' }
+  { id: 'returns', label: '4. Return' }
 ];
 
 const Navbar = ({
   activeTab,
   onTabChange,
   totalOfflineUnitsSold,
-  totalOfflineRevenue
+  totalOfflineRevenue,
+  panelUser,
+  onLogout
 }) => {
   const [logoError, setLogoError] = useState(false);
 
@@ -52,14 +54,24 @@ const Navbar = ({
         </nav>
 
         <div className="flex items-center gap-2.5 text-xs tabular-nums shrink-0">
-          <div className="bg-slate-900 border border-slate-800 px-3.5 py-1.5 rounded-xl">
-            <span className="text-slate-400 font-medium">Offline Sold: </span>
-            <span className="font-extrabold text-emerald-400">{totalOfflineUnitsSold}</span>
-          </div>
-          <div className="bg-slate-900 border border-slate-800 px-3.5 py-1.5 rounded-xl">
-            <span className="text-slate-400 font-medium">Offline Total: </span>
+          {panelUser && (
+            <div className="bg-emerald-950/80 border border-emerald-700/60 px-3 py-1.5 rounded-xl flex items-center gap-2">
+              <span className="font-extrabold text-emerald-300 uppercase text-[11px]">
+                {panelUser.channel}
+              </span>
+              <button
+                type="button"
+                onClick={onLogout}
+                className="text-[10px] font-black uppercase bg-rose-600 hover:bg-rose-700 text-white px-2 py-0.5 rounded cursor-pointer"
+              >
+                Logout
+              </button>
+            </div>
+          )}
+          <div className="hidden xl:block bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-xl">
+            <span className="text-slate-400 font-medium">Offline: </span>
             <span className="font-extrabold text-amber-300">
-              ₹{(totalOfflineRevenue || 0).toLocaleString('en-IN')}
+              {totalOfflineUnitsSold} pcs · ₹{(totalOfflineRevenue || 0).toLocaleString('en-IN')}
             </span>
           </div>
         </div>

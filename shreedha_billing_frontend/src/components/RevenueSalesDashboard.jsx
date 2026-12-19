@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 
 const CHANNEL_COLORS = {
   Amazon: '#d97706',
@@ -31,48 +31,11 @@ const buildConicGradient = (segments) => {
   return `conic-gradient(${stops.join(', ')})`;
 };
 
-const RevenueSalesDashboard = ({ analytics, loading, onGoToSalesReturn, onUpdatePackaging }) => {
-  const [showRestockModal, setShowRestockModal] = useState(false);
-  const [savingPkg, setSavingPkg] = useState(false);
-
-  const pkg = analytics?.packaging || {};
+const RevenueSalesDashboard = ({ analytics, loading, onGoToReturns }) => {
   const kpis = analytics?.kpis || {};
   const channels = analytics?.channels || [];
   const skuLedger = analytics?.skuLedger || [];
-
-  const [form, setForm] = useState({
-    addPolythene: '',
-    addPackages: '',
-    addCards: '',
-    polytheneCost: pkg.polytheneCost ?? 0,
-    packagesCost: pkg.packagesCost ?? 0,
-    cardsCost: pkg.cardsCost ?? 0,
-    returnFeePerPc: pkg.returnFeePerPc ?? 0
-  });
-
-  const openModal = () => {
-    setForm({
-      addPolythene: '',
-      addPackages: '',
-      addCards: '',
-      polytheneCost: pkg.polytheneCost ?? 0,
-      packagesCost: pkg.packagesCost ?? 0,
-      cardsCost: pkg.cardsCost ?? 0,
-      returnFeePerPc: pkg.returnFeePerPc ?? 0
-    });
-    setShowRestockModal(true);
-  };
-
-  const handleSavePkg = async (e) => {
-    e.preventDefault();
-    setSavingPkg(true);
-    try {
-      await onUpdatePackaging(form);
-      setShowRestockModal(false);
-    } finally {
-      setSavingPkg(false);
-    }
-  };
+  const pkgRate = kpis.packagingRatePerUnit || 45;
 
   const channelPieSegments = channels.map((c) => ({
     label: c.channel,
@@ -82,8 +45,8 @@ const RevenueSalesDashboard = ({ analytics, loading, onGoToSalesReturn, onUpdate
 
   const costSplitSegments = [
     { label: 'Product COGS', value: kpis.totalCogs || 0, color: '#334155' },
-    { label: 'Packaging Cost', value: kpis.totalPackagingCost || 0, color: '#0284c7' },
-    { label: 'Return Cost', value: kpis.totalReturnCost || 0, color: '#e11d48' },
+    { label: `Packaging Charges (₹${pkgRate}/pc)`, value: kpis.totalPackagingCost || 0, color: '#0284c7' },
+    { label: 'Return Loss', value: kpis.totalReturnCost || 0, color: '#e11d48' },
     { label: 'True Net Profit', value: Math.max(0, kpis.trueNetProfit || 0), color: '#059669' }
   ];
 
@@ -99,48 +62,6 @@ const RevenueSalesDashboard = ({ analytics, loading, onGoToSalesReturn, onUpdate
 
   return (
     <div className="space-y-4 tabular-nums">
-      {/* Packaging & Return Rate Strip */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5 text-xs">
-          <div className="px-3 py-1.5 rounded-xl bg-sky-50 border border-sky-200">
-            <span className="text-[10px] font-bold text-sky-700 uppercase block">
-              Polythene (₹{pkg.polytheneCost || 0})
-            </span>
-            <span className="font-extrabold text-slate-900">
-              C: {pkg.polytheneCurrent || 0} / T: {pkg.polytheneTotal || 0}
-            </span>
-          </div>
-          <div className="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200">
-            <span className="text-[10px] font-bold text-amber-700 uppercase block">
-              Packages (₹{pkg.packagesCost || 0})
-            </span>
-            <span className="font-extrabold text-slate-900">
-              C: {pkg.packagesCurrent || 0} / T: {pkg.packagesTotal || 0}
-            </span>
-          </div>
-          <div className="px-3 py-1.5 rounded-xl bg-purple-50 border border-purple-200">
-            <span className="text-[10px] font-bold text-purple-700 uppercase block">
-              Cards (₹{pkg.cardsCost || 0})
-            </span>
-            <span className="font-extrabold text-slate-900">
-              C: {pkg.cardsCurrent || 0} / T: {pkg.cardsTotal || 0}
-            </span>
-          </div>
-          <div className="px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200">
-            <span className="text-[10px] font-bold text-rose-700 uppercase block">Ret Fee / Pc</span>
-            <span className="font-extrabold text-rose-800">₹{pkg.returnFeePerPc || 0}</span>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={openModal}
-          className="bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider cursor-pointer"
-        >
-          + Restock &amp; Rates
-        </button>
-      </div>
-
       {/* Top 4 KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs flex flex-col justify-between">
@@ -156,7 +77,7 @@ const RevenueSalesDashboard = ({ analytics, loading, onGoToSalesReturn, onUpdate
             ₹{Math.round(kpis.totalCapitalInvested || 0).toLocaleString('en-IN')}
           </div>
           <div className="text-xs text-slate-500 mt-1">
-            Active stock across all Shreedha SKUs
+            Active inventory across all Shreedha SKUs
           </div>
         </div>
 
@@ -191,28 +112,29 @@ const RevenueSalesDashboard = ({ analytics, loading, onGoToSalesReturn, onUpdate
             ₹{Math.round(kpis.trueNetProfit || 0).toLocaleString('en-IN')}
           </div>
           <div className="text-xs text-slate-500 mt-1">
-            After COGS, Pkg (₹{Math.round(kpis.totalPackagingCost || 0)}) &amp; Ret Fee (₹
+            After Pkg (₹{Math.round(kpis.totalPackagingCost || 0)}) &amp; Return Loss (₹
             {Math.round(kpis.totalReturnCost || 0)})
           </div>
         </div>
 
         <div className="bg-slate-950 text-white rounded-2xl p-5 shadow-xs flex flex-col justify-between">
           <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-400">
-            Return Cost &amp; Packaging Drain
+            Packaging Charges &amp; Return Loss
           </span>
           <div className="text-2xl font-black text-white mt-2">
             ₹{Math.round((kpis.totalPackagingCost || 0) + (kpis.totalReturnCost || 0)).toLocaleString('en-IN')}
           </div>
           <div className="text-xs text-slate-300 mt-1">
-            Pkg: ₹{Math.round(kpis.totalPackagingCost || 0)} · Ret Cost: ₹
-            {Math.round(kpis.totalReturnCost || 0)}
+            Packaging (₹{pkgRate}×{kpis.totalSaleUnits || 0}): ₹
+            {Math.round(kpis.totalPackagingCost || 0).toLocaleString('en-IN')} · Return Loss: ₹
+            {Math.round(kpis.totalReturnCost || 0).toLocaleString('en-IN')}
           </div>
           <button
             type="button"
-            onClick={onGoToSalesReturn}
+            onClick={onGoToReturns}
             className="mt-3 w-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs uppercase py-2 rounded-xl cursor-pointer transition-colors"
           >
-            Open Sales &amp; Return →
+            Open Return Tab →
           </button>
         </div>
       </div>
@@ -261,7 +183,7 @@ const RevenueSalesDashboard = ({ analytics, loading, onGoToSalesReturn, onUpdate
         <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs">
           <h3 className="text-sm font-extrabold text-slate-900">Revenue Allocation &amp; Cost Split</h3>
           <p className="text-xs text-slate-500 mb-5">
-            Product COGS, packaging cost, return fee drain, and true net profit
+            Auto packaging charges (₹{pkgRate}/product), return loss, and true net profit
           </p>
           <div className="flex flex-col sm:flex-row items-center gap-6">
             <div
@@ -310,8 +232,8 @@ const RevenueSalesDashboard = ({ analytics, loading, onGoToSalesReturn, onUpdate
               Per-channel sales, returns, net realized units, and revenue share
             </p>
           </div>
-          <span className="text-xs font-bold bg-slate-100 border border-slate-200 px-3 py-1 rounded-lg text-slate-700">
-            Return Fee Rate: ₹{pkg.returnFeePerPc || 0} / pc
+          <span className="text-xs font-bold bg-sky-50 border border-sky-200 px-3 py-1 rounded-lg text-sky-800">
+            Auto Packaging Charge: ₹{pkgRate} / product
           </span>
         </div>
 
@@ -355,21 +277,22 @@ const RevenueSalesDashboard = ({ analytics, loading, onGoToSalesReturn, onUpdate
               SKU &amp; Price-Wise Revenue Ledger
             </h3>
             <p className="text-xs text-slate-500">
-              Same SKU alag-alag price par bika ho toh exact breakdown aur total revenue yahan dikhta hai
+              Har SKU ka channel-wise price split, ₹{pkgRate}/pc packaging charge, return loss aur net profit
             </p>
           </div>
           <span className="text-xs font-bold text-slate-500">{skuLedger.length} Active SKUs</span>
         </div>
 
         <div className="overflow-x-auto border border-slate-200 rounded-xl">
-          <table className="w-full text-[13px] text-left border-collapse min-w-[780px]">
+          <table className="w-full text-[13px] text-left border-collapse min-w-[820px]">
             <thead>
               <tr className="bg-slate-100 text-slate-600 uppercase text-[11px] font-black border-b border-slate-200">
                 <th className="py-2.5 px-3.5">SKU</th>
                 <th className="py-2.5 px-3.5">Channel &amp; Price Breakdown</th>
                 <th className="py-2.5 px-3.5 text-center">Net Sold</th>
                 <th className="py-2.5 px-3.5 text-center">Returns</th>
-                <th className="py-2.5 px-3.5 text-right">Return Cost</th>
+                <th className="py-2.5 px-3.5 text-right">Pkg (₹{pkgRate}/pc)</th>
+                <th className="py-2.5 px-3.5 text-right">Return Loss</th>
                 <th className="py-2.5 px-3.5 text-right">Total Revenue</th>
                 <th className="py-2.5 px-3.5 text-right">Net Profit</th>
               </tr>
@@ -388,7 +311,6 @@ const RevenueSalesDashboard = ({ analytics, loading, onGoToSalesReturn, onUpdate
                           }`}
                         >
                           {sp.channel}: {sp.saleQty}×₹{sp.unitPrice}
-                          {sp.returnQty > 0 ? ` (-${sp.returnQty} ret)` : ''}
                         </span>
                       ))}
                     </div>
@@ -399,21 +321,24 @@ const RevenueSalesDashboard = ({ analytics, loading, onGoToSalesReturn, onUpdate
                   <td className="py-2.5 px-3.5 text-center font-extrabold text-rose-600">
                     {row.returnUnits}
                   </td>
+                  <td className="py-2.5 px-3.5 text-right font-bold text-sky-700">
+                    ₹{Math.round(row.packagingCost || 0).toLocaleString('en-IN')}
+                  </td>
                   <td className="py-2.5 px-3.5 text-right font-bold text-rose-700">
-                    ₹{Math.round(row.returnCost).toLocaleString('en-IN')}
+                    ₹{Math.round(row.returnCost || 0).toLocaleString('en-IN')}
                   </td>
                   <td className="py-2.5 px-3.5 text-right font-black text-slate-900">
-                    ₹{Math.round(row.totalRevenue).toLocaleString('en-IN')}
+                    ₹{Math.round(row.totalRevenue || 0).toLocaleString('en-IN')}
                   </td>
                   <td className="py-2.5 px-3.5 text-right font-black text-indigo-700">
-                    ₹{Math.round(row.netProfit).toLocaleString('en-IN')}
+                    ₹{Math.round(row.netProfit || 0).toLocaleString('en-IN')}
                   </td>
                 </tr>
               ))}
               {skuLedger.length === 0 && (
                 <tr>
-                  <td colSpan="7" className="py-10 text-center text-slate-400 font-semibold">
-                    Abhi koi sale ya return record nahi hua hai. Sales &amp; Return tab se entry karo.
+                  <td colSpan="8" className="py-10 text-center text-slate-400 font-semibold">
+                    Abhi koi sale ya return record nahi hua hai.
                   </td>
                 </tr>
               )}
@@ -421,127 +346,6 @@ const RevenueSalesDashboard = ({ analytics, loading, onGoToSalesReturn, onUpdate
           </table>
         </div>
       </div>
-
-      {/* Restock & Rates Modal */}
-      {showRestockModal && (
-        <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleSavePkg}
-            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden"
-          >
-            <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
-              <h3 className="text-sm font-extrabold uppercase tracking-wider">
-                Restock Packaging &amp; Rates
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowRestockModal(false)}
-                className="text-xs font-bold bg-slate-800 px-2.5 py-1 rounded cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-            <div className="p-5 space-y-3.5 text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-slate-600 mb-1">Add Polythene Qty</label>
-                  <input
-                    type="number"
-                    min="0"
-                    placeholder="0"
-                    value={form.addPolythene}
-                    onChange={(e) => setForm({ ...form, addPolythene: e.target.value })}
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2 font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-600 mb-1">Polythene Cost (₹/pc)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.1"
-                    value={form.polytheneCost}
-                    onChange={(e) => setForm({ ...form, polytheneCost: e.target.value })}
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2 font-bold"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-slate-600 mb-1">Add Packages Qty</label>
-                  <input
-                    type="number"
-                    min="0"
-                    placeholder="0"
-                    value={form.addPackages}
-                    onChange={(e) => setForm({ ...form, addPackages: e.target.value })}
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2 font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-600 mb-1">Package Cost (₹/pc)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.1"
-                    value={form.packagesCost}
-                    onChange={(e) => setForm({ ...form, packagesCost: e.target.value })}
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2 font-bold"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-slate-600 mb-1">Add Cards Qty</label>
-                  <input
-                    type="number"
-                    min="0"
-                    placeholder="0"
-                    value={form.addCards}
-                    onChange={(e) => setForm({ ...form, addCards: e.target.value })}
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2 font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-slate-600 mb-1">Card Cost (₹/pc)</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.1"
-                    value={form.cardsCost}
-                    onChange={(e) => setForm({ ...form, cardsCost: e.target.value })}
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2 font-bold"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-bold text-rose-700 mb-1">
-                  Return Delivery Fee (₹ / returned pc)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  step="1"
-                  value={form.returnFeePerPc}
-                  onChange={(e) => setForm({ ...form, returnFeePerPc: e.target.value })}
-                  className="w-full border border-rose-300 rounded-lg px-3 py-2 font-bold"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={savingPkg}
-                className="w-full bg-slate-900 hover:bg-slate-800 text-white py-2.5 rounded-xl font-extrabold uppercase tracking-wider cursor-pointer"
-              >
-                {savingPkg ? 'Saving...' : 'Save Packaging & Rates'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
     </div>
   );
 };

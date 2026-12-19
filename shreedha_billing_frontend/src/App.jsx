@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
+import LoginGate from './components/LoginGate';
 import AddProductDashboard from './components/AddProductDashboard';
 import PreviousBillsModal from './components/PreviousBillsModal';
 import RevenueSalesDashboard from './components/RevenueSalesDashboard';
@@ -10,10 +11,23 @@ const API =
   (import.meta.env.VITE_API_URL && import.meta.env.VITE_API_URL.replace(/\/+$/, '')) ||
   'http://localhost:5050/api/pos';
 
+const SALE_CHANNELS = ['Offline Store', 'Flipkart', 'Amazon', 'Myntra', 'Website'];
+
 function App() {
   const scannerRef = useRef(null);
 
+  const [panelUser, setPanelUser] = useState(() => {
+    try {
+      const saved = localStorage.getItem('shreedha_panel_user');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+
   const [activeTab, setActiveTab] = useState('billing');
+  const [selectedSaleChannel, setSelectedSaleChannel] = useState('Offline Store');
+
   const [products, setProducts] = useState([]);
   const [totalOfflineUnitsSold, setTotalOfflineUnitsSold] = useState(0);
   const [totalOfflineRevenue, setTotalOfflineRevenue] = useState(0);
@@ -42,6 +56,26 @@ function App() {
     const timer = setInterval(() => setNowClock(new Date()), 1000);
     return () => clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (panelUser) {
+      setSelectedSaleChannel(
+        panelUser.channel === 'Admin' ? 'Offline Store' : panelUser.channel
+      );
+    }
+  }, [panelUser]);
+
+  const handleLoginSuccess = (user) => {
+    localStorage.setItem('shreedha_panel_user', JSON.stringify(user));
+    setPanelUser(user);
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem('shreedha_panel_user');
+    setPanelUser(null);
+    setCart([]);
+    setBillSentBanner('');
+  };
 
   const loadProducts = async () => {
     try {
@@ -90,24 +124,6 @@ function App() {
     }
   };
 
-  const handleUpdatePackaging = async (payload) => {
-    try {
-      const res = await fetch(`${API}/packaging`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        alert(data.message || 'Failed to update packaging');
-        return;
-      }
-      await loadAnalytics();
-    } catch {
-      alert('Backend server not reachable');
-    }
-  };
-
   const openPreviousBills = async () => {
     setShowPrevBills(true);
     setLoadingBills(true);
@@ -125,17 +141,27 @@ function App() {
   };
 
   useEffect(() => {
-    loadProducts();
-    loadAnalytics();
-  }, []);
-
-  useEffect(() => {
-    if (activeTab === 'billing') {
-      scannerRef.current?.focus();
-    } else if (activeTab === 'revenue' || activeTab === 'sales-return') {
+    if (panelUser) {
+      loadProducts();
       loadAnalytics();
     }
-  }, [activeTab]);
+  }, [panelUser]);
+
+  useEffect(() => {
+    if (!panelUser) return;
+    if (activeTab === 'billing') {
+      scannerRef.current?.focus();
+    } else if (activeTab === 'revenue' || activeTab === 'returns') {
+      loadAnalytics();
+    }
+  }, [activeTab, panelUser]);
+
+  if (!panelUser) {
+    return <LoginGate apiBase={API} onLoginSuccess={handleLoginSuccess} />;
+  }
+
+  const isOfflineMode = selectedSaleChannel === 'Offline Store';
+  const isAdmin = panelUser.channel === 'Admin';
 
   const handleScan = async (e) => {
     e.preventDefault();
@@ -170,7 +196,7 @@ function App() {
         ];
       });
 
-      setScanMsg(`SCANNED: ${item.sku} | ${item.barcode} | ₹${item.price}`);
+      setScanMsg(`SCANNED (${selectedSaleChannel}): ${item.sku} | ${item.barcode} | ₹${item.price}`);
       setBarcode('');
     } catch {
       setScanMsg('Backend server not reachable');
@@ -207,45 +233,64 @@ function App() {
 
   const subtotal = cart.reduce((sum, i) => sum + (Number(i.price) || 0) * i.qty, 0);
   const discNum = Math.max(0, parseFloat(discount) || 0);
-  const grandTotal = Math.max(0, subtotal - discNum);
+  const grandTotal = Math.max(0, subtotal - (isOfflineMode ? discNum : 0));
   const totalQtyInCart = cart.reduce((sum, i) => sum + i.qty, 0);
 
-  const handleCreateBill = async (e) => {
+  const handleSubmitSale = async (e) => {
     e.preventDefault();
-    if (!customerPhone.trim()) {
-      return alert('WhatsApp number is required');
-    }
     if (cart.length === 0) return alert('Scan at least 1 item');
 
     setSubmitting(true);
     try {
-      const res = await fetch(`${API}/bill`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          customerName: customerName.trim() || 'Walk-in Customer',
-          customerPhone: customerPhone.trim(),
-          paymentMode,
-          discount: discNum,
-          items: cart
-        })
-      });
-      const data = await res.json();
-      if (!res.ok) return alert(data.message || 'Bill error');
+      if (isOfflineMode) {
+        if (!customerPhone.trim()) {
+          setSubmitting(false);
+          return alert('WhatsApp number is required for Offline Bill');
+        }
 
-      setProducts(data.products || []);
-      setTotalOfflineUnitsSold(data.totalOfflineUnitsSold || 0);
-      setTotalOfflineRevenue(data.totalOfflineRevenue || 0);
-      if (data.bill) {
-        setPreviousBills((prev) => [data.bill, ...prev]);
+        const res = await fetch(`${API}/bill`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            customerName: customerName.trim() || 'Walk-in Customer',
+            customerPhone: customerPhone.trim(),
+            paymentMode,
+            discount: discNum,
+            items: cart
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) return alert(data.message || 'Bill error');
+
+        setProducts(data.products || []);
+        setTotalOfflineUnitsSold(data.totalOfflineUnitsSold || 0);
+        setTotalOfflineRevenue(data.totalOfflineRevenue || 0);
+        if (data.bill) {
+          setPreviousBills((prev) => [data.bill, ...prev]);
+        }
+        setBillSentBanner(
+          data.bill?.billNo ? `Offline Bill Sent (#${data.bill.billNo})` : 'Offline Bill Sent'
+        );
+      } else {
+        // Online Channel Sale (Flipkart / Amazon / Myntra / Website)
+        const res = await fetch(`${API}/channel-sale`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            channel: selectedSaleChannel,
+            items: cart
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) return alert(data.message || 'Sale recording failed');
+
+        await loadProducts();
+        setBillSentBanner(
+          `${selectedSaleChannel} Sale Saved (${totalQtyInCart} pcs · ₹${grandTotal.toLocaleString('en-IN')})`
+        );
       }
 
       loadAnalytics();
-
-      setBillSentBanner(
-        data.bill?.billNo ? `Bill Sent (#${data.bill.billNo})` : 'Bill Sent'
-      );
-
       setCart([]);
       setCustomerName('');
       setCustomerPhone('');
@@ -267,6 +312,8 @@ function App() {
         onTabChange={setActiveTab}
         totalOfflineUnitsSold={totalOfflineUnitsSold}
         totalOfflineRevenue={totalOfflineRevenue}
+        panelUser={panelUser}
+        onLogout={handleLogout}
       />
 
       <main className="flex-1 p-4 md:p-5 max-w-[1640px] w-full mx-auto space-y-4 tabular-nums">
@@ -279,13 +326,13 @@ function App() {
           <RevenueSalesDashboard
             analytics={analytics}
             loading={loadingAnalytics}
-            onGoToSalesReturn={() => setActiveTab('sales-return')}
-            onUpdatePackaging={handleUpdatePackaging}
+            onGoToReturns={() => setActiveTab('returns')}
           />
-        ) : activeTab === 'sales-return' ? (
+        ) : activeTab === 'returns' ? (
           <SalesReturnDashboard
             products={products}
             recentTransactions={analytics?.recentTransactions || []}
+            panelUser={panelUser}
             onRecordTransaction={handleRecordTransaction}
           />
         ) : (
@@ -302,7 +349,7 @@ function App() {
                   autoComplete="off"
                   value={barcode}
                   onChange={(e) => setBarcode(e.target.value)}
-                  placeholder="Scan barcode here & hit Enter..."
+                  placeholder={`Scan for ${selectedSaleChannel} & hit Enter...`}
                   className="flex-1 min-w-0 bg-slate-50 focus:bg-amber-50/40 border-2 border-slate-900 rounded-lg px-3.5 py-2 text-[15px] font-extrabold text-slate-950 outline-none"
                 />
                 <button
@@ -326,13 +373,15 @@ function App() {
                 <div className="bg-slate-900 text-slate-200 px-3 py-2 rounded-lg font-mono text-xs">
                   {nowClock.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}
                 </div>
-                <button
-                  type="button"
-                  onClick={openPreviousBills}
-                  className="bg-slate-900 hover:bg-slate-800 text-amber-300 border border-slate-700 px-3.5 py-2 rounded-lg font-extrabold uppercase tracking-wider cursor-pointer transition-colors"
-                >
-                  Previous Bills
-                </button>
+                {isOfflineMode && (
+                  <button
+                    type="button"
+                    onClick={openPreviousBills}
+                    className="bg-slate-900 hover:bg-slate-800 text-amber-300 border border-slate-700 px-3.5 py-2 rounded-lg font-extrabold uppercase tracking-wider cursor-pointer transition-colors"
+                  >
+                    Previous Bills
+                  </button>
+                )}
                 <div className="bg-slate-100 border border-slate-200 px-3 py-2 rounded-lg font-bold text-slate-700 text-xs">
                   Qty: <span className="text-slate-950 font-extrabold">{totalQtyInCart}</span>
                 </div>
@@ -342,13 +391,15 @@ function App() {
             {billSentBanner && (
               <div className="bg-emerald-50 border border-emerald-300 text-emerald-900 px-4 py-2.5 rounded-xl text-sm font-extrabold flex items-center justify-between">
                 <span>{billSentBanner}</span>
-                <button
-                  type="button"
-                  onClick={openPreviousBills}
-                  className="underline text-emerald-800 hover:text-emerald-950 font-bold cursor-pointer"
-                >
-                  Open Previous Bills
-                </button>
+                {isOfflineMode && (
+                  <button
+                    type="button"
+                    onClick={openPreviousBills}
+                    className="underline text-emerald-800 hover:text-emerald-950 font-bold cursor-pointer"
+                  >
+                    Open Previous Bills
+                  </button>
+                )}
               </div>
             )}
 
@@ -364,9 +415,9 @@ function App() {
               {/* Left Itemised Sheet */}
               <div className="lg:col-span-8 bg-white border border-slate-300 rounded-xl shadow-2xs overflow-hidden flex flex-col">
                 <div className="bg-slate-900 text-white px-4 py-3 flex items-center justify-between gap-2 text-xs sm:text-[13px] font-extrabold uppercase tracking-wider">
-                  <span>Bill Itemised Sheet</span>
+                  <span>{selectedSaleChannel} — Itemised Sale Sheet</span>
                   <span className="text-amber-300 text-[11px] sm:text-xs">
-                    Starts #1001 • Qty &amp; Rate Editable
+                    Qty &amp; Rate Editable • Auto ₹45/pc Packaging
                   </span>
                 </div>
 
@@ -448,7 +499,7 @@ function App() {
                         <tr>
                           <td colSpan="8" className="py-20 text-center text-slate-400">
                             <div className="text-[15px] font-bold text-slate-500">
-                              No items scanned in active bill
+                              No items scanned for {selectedSaleChannel}
                             </div>
                             <div className="text-xs mt-1">
                               Scan barcode to add SKU rows
@@ -462,7 +513,7 @@ function App() {
 
                 <div className="bg-slate-100 border-t border-slate-300 px-4 py-3 flex flex-wrap items-center justify-between gap-4 text-[13px]">
                   <div className="font-bold text-slate-600">
-                    Billed Units: <span className="text-slate-950 font-black">{totalQtyInCart}</span>
+                    Units: <span className="text-slate-950 font-black">{totalQtyInCart}</span>
                   </div>
                   <div className="flex flex-wrap items-center gap-6">
                     <div className="font-bold text-slate-600">
@@ -472,89 +523,128 @@ function App() {
                       </span>
                     </div>
                     <div className="text-[17px] font-black text-slate-950">
-                      Grand Total: ₹{grandTotal.toLocaleString('en-IN')}
+                      Total: ₹{grandTotal.toLocaleString('en-IN')}
                     </div>
                   </div>
                 </div>
               </div>
 
-              {/* Right Checkout Panel — Matches Left Height */}
+              {/* Right Checkout / Channel Panel */}
               <div className="lg:col-span-4 flex flex-col">
                 <form
-                  onSubmit={handleCreateBill}
+                  onSubmit={handleSubmitSale}
                   className="bg-white border border-slate-300 rounded-xl shadow-2xs overflow-hidden flex-1 flex flex-col"
                 >
                   <div className="bg-slate-900 text-white px-4 py-3 flex items-center justify-between gap-2 text-xs sm:text-[13px] font-extrabold uppercase tracking-wider">
-                    <span className="truncate">Bill &amp; Payment Details</span>
-                    <button
-                      type="button"
-                      onClick={openPreviousBills}
-                      className="text-[11px] bg-amber-400 hover:bg-amber-300 text-slate-950 px-2.5 py-1 rounded font-black cursor-pointer shrink-0 transition-colors"
-                    >
-                      Previous Bills
-                    </button>
+                    <span className="truncate">
+                      {isOfflineMode ? 'Bill & Payment Details' : `${selectedSaleChannel} Sale Dispatch`}
+                    </span>
+                    {isOfflineMode && (
+                      <button
+                        type="button"
+                        onClick={openPreviousBills}
+                        className="text-[11px] bg-amber-400 hover:bg-amber-300 text-slate-950 px-2.5 py-1 rounded font-black cursor-pointer shrink-0 transition-colors"
+                      >
+                        Previous Bills
+                      </button>
+                    )}
                   </div>
 
                   <div className="p-4 flex-1 flex flex-col justify-between gap-4 text-[13px]">
                     <div className="space-y-3.5">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
-                        <div className="min-w-0">
-                          <label className="block text-[11px] font-black uppercase text-slate-600 mb-1.5 whitespace-nowrap">
-                            Customer Name
-                          </label>
-                          <input
-                            type="text"
-                            placeholder="Walk-in (Optional)"
-                            value={customerName}
-                            onChange={(e) => setCustomerName(e.target.value)}
-                            className="w-full bg-slate-50 focus:bg-white border border-slate-300 focus:border-slate-900 rounded-lg px-3 py-2.5 text-[13px] font-semibold outline-none"
-                          />
-                        </div>
-
-                        <div className="min-w-0">
-                          <label className="block text-[11px] font-black uppercase text-slate-600 mb-1.5 whitespace-nowrap">
-                            WhatsApp No. *
-                          </label>
-                          <input
-                            type="tel"
-                            required
-                            placeholder="9876543210"
-                            value={customerPhone}
-                            onChange={(e) => setCustomerPhone(e.target.value)}
-                            className="w-full bg-slate-50 focus:bg-white border border-slate-300 focus:border-slate-900 rounded-lg px-3 py-2.5 text-[13px] font-semibold outline-none"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-3 items-end">
-                        <div className="min-w-0">
-                          <label className="block text-[11px] font-black uppercase text-slate-600 mb-1.5 whitespace-nowrap">
-                            Payment Mode
-                          </label>
+                      {/* Channel Indicator / Admin Switcher */}
+                      <div>
+                        <label className="block text-[11px] font-black uppercase text-slate-600 mb-1.5">
+                          Active Sale Channel {isAdmin ? '(Admin Switch)' : '(Locked by Login)'}
+                        </label>
+                        {isAdmin ? (
                           <select
-                            value={paymentMode}
-                            onChange={(e) => setPaymentMode(e.target.value)}
-                            className="w-full bg-slate-50 focus:bg-white border border-slate-300 focus:border-slate-900 rounded-lg px-3 py-2.5 text-[13px] font-extrabold text-slate-900 outline-none cursor-pointer"
+                            value={selectedSaleChannel}
+                            onChange={(e) => setSelectedSaleChannel(e.target.value)}
+                            className="w-full bg-amber-50 border-2 border-slate-900 rounded-lg px-3 py-2 text-[13px] font-black text-slate-950 outline-none cursor-pointer"
                           >
-                            <option value="Cash">Cash</option>
-                            <option value="UPI">UPI</option>
+                            {SALE_CHANNELS.map((ch) => (
+                              <option key={ch} value={ch}>
+                                {ch}
+                              </option>
+                            ))}
                           </select>
-                        </div>
-
-                        <div className="min-w-0">
-                          <label className="block text-[11px] font-black uppercase text-slate-600 mb-1.5 whitespace-nowrap">
-                            Discount (₹)
-                          </label>
-                          <input
-                            type="number"
-                            min="0"
-                            placeholder="0"
-                            value={discount}
-                            onChange={(e) => setDiscount(e.target.value)}
-                            className="w-full bg-slate-50 focus:bg-white border border-slate-300 focus:border-slate-900 rounded-lg px-3 py-2.5 text-[13px] font-bold outline-none"
-                          />
-                        </div>
+                        ) : (
+                          <div className="w-full bg-slate-900 text-amber-300 rounded-lg px-3.5 py-2.5 text-center font-black uppercase tracking-wider">
+                            {selectedSaleChannel}
+                          </div>
+                        )}
                       </div>
+
+                      {isOfflineMode ? (
+                        <>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                            <div className="min-w-0">
+                              <label className="block text-[11px] font-black uppercase text-slate-600 mb-1.5 whitespace-nowrap">
+                                Customer Name
+                              </label>
+                              <input
+                                type="text"
+                                placeholder="Walk-in (Optional)"
+                                value={customerName}
+                                onChange={(e) => setCustomerName(e.target.value)}
+                                className="w-full bg-slate-50 focus:bg-white border border-slate-300 focus:border-slate-900 rounded-lg px-3 py-2.5 text-[13px] font-semibold outline-none"
+                              />
+                            </div>
+
+                            <div className="min-w-0">
+                              <label className="block text-[11px] font-black uppercase text-slate-600 mb-1.5 whitespace-nowrap">
+                                WhatsApp No. *
+                              </label>
+                              <input
+                                type="tel"
+                                required
+                                placeholder="9876543210"
+                                value={customerPhone}
+                                onChange={(e) => setCustomerPhone(e.target.value)}
+                                className="w-full bg-slate-50 focus:bg-white border border-slate-300 focus:border-slate-900 rounded-lg px-3 py-2.5 text-[13px] font-semibold outline-none"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-3 items-end">
+                            <div className="min-w-0">
+                              <label className="block text-[11px] font-black uppercase text-slate-600 mb-1.5 whitespace-nowrap">
+                                Payment Mode
+                              </label>
+                              <select
+                                value={paymentMode}
+                                onChange={(e) => setPaymentMode(e.target.value)}
+                                className="w-full bg-slate-50 focus:bg-white border border-slate-300 focus:border-slate-900 rounded-lg px-3 py-2.5 text-[13px] font-extrabold text-slate-900 outline-none cursor-pointer"
+                              >
+                                <option value="Cash">Cash</option>
+                                <option value="UPI">UPI</option>
+                              </select>
+                            </div>
+
+                            <div className="min-w-0">
+                              <label className="block text-[11px] font-black uppercase text-slate-600 mb-1.5 whitespace-nowrap">
+                                Discount (₹)
+                              </label>
+                              <input
+                                type="number"
+                                min="0"
+                                placeholder="0"
+                                value={discount}
+                                onChange={(e) => setDiscount(e.target.value)}
+                                className="w-full bg-slate-50 focus:bg-white border border-slate-300 focus:border-slate-900 rounded-lg px-3 py-2.5 text-[13px] font-bold outline-none"
+                              />
+                            </div>
+                          </div>
+                        </>
+                      ) : (
+                        <div className="bg-sky-50 border border-sky-200 rounded-xl p-3.5 text-xs text-sky-900 space-y-1">
+                          <div className="font-extrabold">Auto-Sync Mode Active</div>
+                          <p className="text-sky-800">
+                            Scan kiye hue items seedha <strong>{selectedSaleChannel}</strong> ki sale mein save honge, stock deduct hoga, aur ₹45/pc packaging charge dashboard mein judega.
+                          </p>
+                        </div>
+                      )}
                     </div>
 
                     <div className="space-y-3.5">
@@ -565,15 +655,23 @@ function App() {
                             ₹{subtotal.toLocaleString('en-IN')}
                           </span>
                         </div>
-                        <div className="flex justify-between text-slate-300">
-                          <span>Discount</span>
-                          <span className="font-bold text-rose-400">
-                            -₹{discNum.toLocaleString('en-IN')}
+                        {isOfflineMode && (
+                          <div className="flex justify-between text-slate-300">
+                            <span>Discount</span>
+                            <span className="font-bold text-rose-400">
+                              -₹{discNum.toLocaleString('en-IN')}
+                            </span>
+                          </div>
+                        )}
+                        <div className="flex justify-between text-slate-400 text-xs">
+                          <span>Auto Packaging (₹45 × {totalQtyInCart})</span>
+                          <span className="font-bold text-sky-300">
+                            ₹{(totalQtyInCart * 45).toLocaleString('en-IN')}
                           </span>
                         </div>
                         <div className="flex justify-between items-baseline pt-2.5 border-t border-slate-800">
                           <span className="text-[13px] font-black uppercase text-amber-300">
-                            Grand Total ({paymentMode})
+                            {isOfflineMode ? `Grand Total (${paymentMode})` : `${selectedSaleChannel} Total`}
                           </span>
                           <span className="text-2xl font-black text-amber-300">
                             ₹{grandTotal.toLocaleString('en-IN')}
@@ -586,7 +684,11 @@ function App() {
                         disabled={submitting || cart.length === 0}
                         className="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-3.5 rounded-xl text-[13px] font-black uppercase tracking-wider cursor-pointer disabled:opacity-45 transition-colors"
                       >
-                        {submitting ? 'Sending Bill...' : 'Generate & Send PDF'}
+                        {submitting
+                          ? 'Saving...'
+                          : isOfflineMode
+                            ? 'Generate & Send PDF'
+                            : `Record ${selectedSaleChannel} Sale`}
                       </button>
                     </div>
                   </div>
@@ -601,7 +703,7 @@ function App() {
                   Stock &amp; Sold Register ({products.length} SKUs)
                 </span>
                 <span className="font-extrabold text-emerald-700">
-                  Total Sold: {totalOfflineUnitsSold} pcs | ₹
+                  Offline Sold: {totalOfflineUnitsSold} pcs | ₹
                   {(totalOfflineRevenue || 0).toLocaleString('en-IN')}
                 </span>
               </div>
@@ -614,7 +716,7 @@ function App() {
                       <th className="py-2.5 px-4">Barcode</th>
                       <th className="py-2.5 px-4 text-right">Rate (₹)</th>
                       <th className="py-2.5 px-4 text-center">Stock</th>
-                      <th className="py-2.5 px-4 text-center">Sold</th>
+                      <th className="py-2.5 px-4 text-center">Offline Sold</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
