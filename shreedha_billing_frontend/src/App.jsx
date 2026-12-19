@@ -54,6 +54,7 @@ function App() {
 
   const [giftType, setGiftType] = useState('Gift');
   const [giftRecipientName, setGiftRecipientName] = useState('');
+  const [returningPhotoshootId, setReturningPhotoshootId] = useState(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [billSentBanner, setBillSentBanner] = useState('');
@@ -169,6 +170,28 @@ function App() {
     await Promise.all([loadProducts(), loadAnalytics(selectedBatch)]);
   };
 
+  const handleReturnPhotoshoot = async (transactionId) => {
+    setReturningPhotoshootId(transactionId);
+    try {
+      const res = await fetch(`${API}/photoshoot/return`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ transactionId })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        alert(data.message || 'Failed to mark returned');
+        return;
+      }
+      setBillSentBanner(data.message || 'Photoshoot item wapas stock mein add ho gaya');
+      await Promise.all([loadProducts(), loadAnalytics(selectedBatch)]);
+    } catch {
+      alert('Backend server not reachable');
+    } finally {
+      setReturningPhotoshootId(null);
+    }
+  };
+
   const handleRecordTransaction = async (payload) => {
     try {
       const res = await fetch(`${API}/transaction`, {
@@ -260,7 +283,11 @@ function App() {
 
   const isOfflineMode = selectedSaleChannel === 'Offline Store';
   const isGiftMode = selectedSaleChannel === 'Gifts / Influencer';
+  const isPhotoshootSelected = isGiftMode && giftType === 'Photoshoot';
   const isMarketplaceMode = ['Amazon', 'Flipkart', 'Myntra'].includes(selectedSaleChannel);
+
+  const photoshootLogs = analytics?.photoshootLogs || [];
+  const giftLogs = analytics?.giftLogs || [];
 
   const handleScan = async (e) => {
     e.preventDefault();
@@ -353,7 +380,7 @@ function App() {
     }
 
     if (isGiftMode && !giftRecipientName.trim()) {
-      return alert('Please enter Recipient / Influencer Name');
+      return alert(`Please enter ${giftType} Recipient / Studio Name`);
     }
 
     setSubmitting(true);
@@ -540,14 +567,15 @@ function App() {
               {/* Left Itemised Sheet */}
               <div className="lg:col-span-8 bg-white border border-slate-300 rounded-xl shadow-2xs overflow-hidden flex flex-col">
                 <div className="bg-slate-900 text-white px-4 py-3 flex items-center justify-between gap-2 text-xs sm:text-[13px] font-extrabold uppercase tracking-wider">
-                  <span>{selectedSaleChannel} — Itemised Sale Sheet</span>
+                  <span>{selectedSaleChannel} — Itemised Sheet</span>
                   <span className="text-amber-300 text-[11px] sm:text-xs">
-                    {isGiftMode
-                      ? 'Free Dispatch (₹0)'
-                      : isMarketplaceMode
-                        ? 'Enter Actual Channel Sale Price'
-                        : 'Qty & Rate Editable'}{' '}
-                    • Auto ₹45/pc Packaging
+                    {isPhotoshootSelected
+                      ? 'Temporary Photoshoot (No Pkg Charge)'
+                      : isGiftMode
+                        ? 'Free Dispatch (₹0) • Auto ₹45/pc Packaging'
+                        : isMarketplaceMode
+                          ? 'Enter Actual Channel Sale Price • Auto ₹45/pc Packaging'
+                          : 'Qty & Rate Editable • Auto ₹45/pc Packaging'}
                   </span>
                 </div>
 
@@ -791,15 +819,17 @@ function App() {
                             <label className="block text-[11px] font-black uppercase text-purple-900 mb-1.5">
                               Dispatch Type *
                             </label>
-                            <div className="grid grid-cols-2 gap-2">
-                              {['Gift', 'Influencer'].map((t) => (
+                            <div className="grid grid-cols-3 gap-2">
+                              {['Gift', 'Influencer', 'Photoshoot'].map((t) => (
                                 <button
                                   key={t}
                                   type="button"
                                   onClick={() => setGiftType(t)}
                                   className={`py-2 rounded-lg text-xs font-extrabold border cursor-pointer transition-colors ${
                                     giftType === t
-                                      ? 'bg-purple-700 text-white border-purple-700'
+                                      ? t === 'Photoshoot'
+                                        ? 'bg-amber-600 text-white border-amber-600'
+                                        : 'bg-purple-700 text-white border-purple-700'
                                       : 'bg-white text-purple-800 border-purple-300 hover:bg-purple-100'
                                   }`}
                                 >
@@ -811,15 +841,21 @@ function App() {
 
                           <div>
                             <label className="block text-[11px] font-black uppercase text-purple-900 mb-1.5">
-                              {giftType === 'Influencer' ? 'Influencer Name *' : 'Gift Given To (Name) *'}
+                              {giftType === 'Photoshoot'
+                                ? 'Photoshoot Given To (Studio / Model) *'
+                                : giftType === 'Influencer'
+                                  ? 'Influencer Name *'
+                                  : 'Gift Given To (Name) *'}
                             </label>
                             <input
                               type="text"
                               required
                               placeholder={
-                                giftType === 'Influencer'
-                                  ? 'e.g. @riya_fashion / Riya Sharma'
-                                  : 'e.g. Rahul Verma / Client Name'
+                                giftType === 'Photoshoot'
+                                  ? 'e.g. Studio XYZ / Photographer Name'
+                                  : giftType === 'Influencer'
+                                    ? 'e.g. @riya_fashion / Riya Sharma'
+                                    : 'e.g. Rahul Verma / Client Name'
                               }
                               value={giftRecipientName}
                               onChange={(e) => setGiftRecipientName(e.target.value)}
@@ -860,19 +896,27 @@ function App() {
                           </div>
                         )}
                         <div className="flex justify-between text-slate-400 text-xs">
-                          <span>Auto Packaging (₹45 × {totalQtyInCart})</span>
+                          <span>
+                            {isPhotoshootSelected
+                              ? 'Temporary Photoshoot (No Pkg Charge)'
+                              : `Auto Packaging (₹45 × ${totalQtyInCart})`}
+                          </span>
                           <span className="font-bold text-sky-300">
-                            ₹{(totalQtyInCart * 45).toLocaleString('en-IN')}
+                            ₹{isPhotoshootSelected ? 0 : (totalQtyInCart * 45).toLocaleString('en-IN')}
                           </span>
                         </div>
                         <div className="flex justify-between items-baseline pt-2.5 border-t border-slate-800">
                           <span className="text-[13px] font-black uppercase text-amber-300">
                             {isOfflineMode
                               ? `Grand Total (${paymentMode})`
-                              : `${selectedSaleChannel} Total`}
+                              : isPhotoshootSelected
+                                ? 'Photoshoot Units'
+                                : `${selectedSaleChannel} Total`}
                           </span>
                           <span className="text-2xl font-black text-amber-300">
-                            ₹{grandTotal.toLocaleString('en-IN')}
+                            {isPhotoshootSelected
+                              ? `${totalQtyInCart} pcs`
+                              : `₹${grandTotal.toLocaleString('en-IN')}`}
                           </span>
                         </div>
                       </div>
@@ -880,7 +924,11 @@ function App() {
                       <button
                         type="submit"
                         disabled={submitting || cart.length === 0}
-                        className="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-3.5 rounded-xl text-[13px] font-black uppercase tracking-wider cursor-pointer disabled:opacity-45 transition-colors"
+                        className={`w-full text-white py-3.5 rounded-xl text-[13px] font-black uppercase tracking-wider cursor-pointer disabled:opacity-45 transition-colors ${
+                          isPhotoshootSelected
+                            ? 'bg-amber-600 hover:bg-amber-700'
+                            : 'bg-emerald-600 hover:bg-emerald-700'
+                        }`}
                       >
                         {submitting
                           ? 'Saving...'
@@ -896,57 +944,202 @@ function App() {
               </div>
             </div>
 
-            {/* Bottom Stock Register */}
-            <div className="bg-white border border-slate-300 rounded-xl shadow-2xs overflow-hidden">
-              <div className="bg-slate-100 border-b border-slate-300 px-4 py-3 flex items-center justify-between text-[13px]">
-                <span className="font-black uppercase tracking-wider text-slate-800">
-                  Stock Register ({products.length} SKUs)
-                </span>
-                {headerStats && (
-                  <span className="font-extrabold text-emerald-700">
-                    {headerStats.label}: {headerStats.units} pcs | ₹
-                    {Math.round(headerStats.revenue || 0).toLocaleString('en-IN')}
-                  </span>
-                )}
-              </div>
+            {/* Bottom Section: Photoshoot & Gift Tracker (in Gift/Influencer mode) OR Stock Register (in other modes) */}
+            {isGiftMode ? (
+              <div className="space-y-4">
+                {/* Photoshoot Temporary Tracker with "Aa Gaya" Return Button */}
+                <div className="bg-white border border-amber-300 rounded-xl shadow-2xs overflow-hidden">
+                  <div className="bg-amber-50 border-b border-amber-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-[13px]">
+                    <span className="font-black uppercase tracking-wider text-amber-950">
+                      Photoshoot Tracker (Temporary Out — Click &quot;Aa Gaya&quot; to Add Back to Stock)
+                    </span>
+                    <span className="font-extrabold text-amber-800">
+                      Out Now:{' '}
+                      {photoshootLogs
+                        .filter((tx) => !tx.photoshootReturned)
+                        .reduce((s, tx) => s + (Number(tx.qty) || 0), 0)}{' '}
+                      pcs
+                    </span>
+                  </div>
 
-              <div className="overflow-x-auto">
-                <table className="w-full text-[13px] text-left border-collapse min-w-[540px]">
-                  <thead>
-                    <tr className="bg-slate-50 text-slate-600 uppercase text-[11px] font-bold border-b border-slate-200">
-                      <th className="py-2.5 px-4">SKU</th>
-                      <th className="py-2.5 px-4">Barcode</th>
-                      <th className="py-2.5 px-4 text-right">Rate (₹)</th>
-                      <th className="py-2.5 px-4 text-center">Stock</th>
-                      {(isSuperUser || isOfflineMode) && (
-                        <th className="py-2.5 px-4 text-center">Offline Sold</th>
-                      )}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {products.map((p) => (
-                      <tr key={p._id} className="hover:bg-slate-50">
-                        <td className="py-2.5 px-4 font-extrabold text-slate-900">{p.sku}</td>
-                        <td className="py-2.5 px-4 font-mono text-xs text-slate-500">
-                          {p.barcode}
-                        </td>
-                        <td className="py-2.5 px-4 text-right font-bold text-slate-900">
-                          ₹{p.price}
-                        </td>
-                        <td className="py-2.5 px-4 text-center font-extrabold text-sky-800">
-                          {p.stock}
-                        </td>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-[13px] text-left border-collapse min-w-[680px]">
+                      <thead>
+                        <tr className="bg-slate-50 text-slate-600 uppercase text-[11px] font-bold border-b border-slate-200">
+                          <th className="py-2.5 px-4">Date</th>
+                          <th className="py-2.5 px-4">Given To (Studio / Name)</th>
+                          <th className="py-2.5 px-4">SKU</th>
+                          <th className="py-2.5 px-4">Barcode</th>
+                          <th className="py-2.5 px-4 text-center">Qty</th>
+                          <th className="py-2.5 px-4 text-center">Status</th>
+                          <th className="py-2.5 px-4 text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {photoshootLogs.map((tx) => (
+                          <tr key={tx._id} className="hover:bg-slate-50">
+                            <td className="py-2.5 px-4 font-mono text-xs text-slate-500">
+                              {new Date(tx.createdAt).toLocaleDateString('en-IN')}
+                            </td>
+                            <td className="py-2.5 px-4 font-extrabold text-slate-900">
+                              {tx.recipientName || tx.note || '—'}
+                            </td>
+                            <td className="py-2.5 px-4 font-extrabold text-slate-800">{tx.sku}</td>
+                            <td className="py-2.5 px-4 font-mono text-xs text-slate-500">
+                              {tx.barcode}
+                            </td>
+                            <td className="py-2.5 px-4 text-center font-black text-slate-900">
+                              {tx.qty}
+                            </td>
+                            <td className="py-2.5 px-4 text-center">
+                              {tx.photoshootReturned ? (
+                                <span className="inline-block px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-extrabold">
+                                  ✓ Wapas Aa Gaya
+                                </span>
+                              ) : (
+                                <span className="inline-block px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-extrabold">
+                                  Out for Photoshoot
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-4 text-right">
+                              {tx.photoshootReturned ? (
+                                <span className="text-xs font-bold text-slate-400">
+                                  Returned{' '}
+                                  {tx.returnedAt
+                                    ? new Date(tx.returnedAt).toLocaleDateString('en-IN')
+                                    : ''}
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={returningPhotoshootId === tx._id}
+                                  onClick={() => handleReturnPhotoshoot(tx._id)}
+                                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs px-3.5 py-1.5 rounded-lg cursor-pointer disabled:opacity-50 transition-colors"
+                                >
+                                  {returningPhotoshootId === tx._id
+                                    ? 'Adding...'
+                                    : '✓ Aa Gaya (Add to Stock)'}
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                        {photoshootLogs.length === 0 && (
+                          <tr>
+                            <td colSpan="7" className="py-8 text-center text-slate-400 font-semibold">
+                              Abhi koi item photoshoot ke liye bahar nahi hai.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Recent Gifts & Influencer Log */}
+                <div className="bg-white border border-slate-300 rounded-xl shadow-2xs overflow-hidden">
+                  <div className="bg-purple-50 border-b border-purple-200 px-4 py-3 flex items-center justify-between text-[13px]">
+                    <span className="font-black uppercase tracking-wider text-purple-950">
+                      Recent Gifts &amp; Influencer Dispatches ({giftLogs.length})
+                    </span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-[13px] text-left border-collapse min-w-[540px]">
+                      <thead>
+                        <tr className="bg-slate-50 text-slate-600 uppercase text-[11px] font-bold border-b border-slate-200">
+                          <th className="py-2.5 px-4">Date</th>
+                          <th className="py-2.5 px-4">Type</th>
+                          <th className="py-2.5 px-4">Given To</th>
+                          <th className="py-2.5 px-4">SKU</th>
+                          <th className="py-2.5 px-4 text-center">Qty</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {giftLogs.map((tx) => (
+                          <tr key={tx._id} className="hover:bg-slate-50">
+                            <td className="py-2.5 px-4 font-mono text-xs text-slate-500">
+                              {new Date(tx.createdAt).toLocaleDateString('en-IN')}
+                            </td>
+                            <td className="py-2.5 px-4">
+                              <span className="px-2.5 py-0.5 rounded-full bg-purple-100 text-purple-800 text-[11px] font-extrabold">
+                                {tx.giftType || 'Gift'}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-4 font-extrabold text-slate-900">
+                              {tx.recipientName || tx.note || '—'}
+                            </td>
+                            <td className="py-2.5 px-4 font-bold text-slate-800">{tx.sku}</td>
+                            <td className="py-2.5 px-4 text-center font-black text-slate-900">
+                              {tx.qty}
+                            </td>
+                          </tr>
+                        ))}
+                        {giftLogs.length === 0 && (
+                          <tr>
+                            <td colSpan="5" className="py-6 text-center text-slate-400">
+                              No Gift / Influencer entries yet.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              /* Bottom Stock Register (for Offline, Amazon, Flipkart, Myntra, Website) */
+              <div className="bg-white border border-slate-300 rounded-xl shadow-2xs overflow-hidden">
+                <div className="bg-slate-100 border-b border-slate-300 px-4 py-3 flex items-center justify-between text-[13px]">
+                  <span className="font-black uppercase tracking-wider text-slate-800">
+                    Stock Register ({products.length} SKUs)
+                  </span>
+                  {headerStats && (
+                    <span className="font-extrabold text-emerald-700">
+                      {headerStats.label}: {headerStats.units} pcs | ₹
+                      {Math.round(headerStats.revenue || 0).toLocaleString('en-IN')}
+                    </span>
+                  )}
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-[13px] text-left border-collapse min-w-[540px]">
+                    <thead>
+                      <tr className="bg-slate-50 text-slate-600 uppercase text-[11px] font-bold border-b border-slate-200">
+                        <th className="py-2.5 px-4">SKU</th>
+                        <th className="py-2.5 px-4">Barcode</th>
+                        <th className="py-2.5 px-4 text-right">Rate (₹)</th>
+                        <th className="py-2.5 px-4 text-center">Stock</th>
                         {(isSuperUser || isOfflineMode) && (
-                          <td className="py-2.5 px-4 text-center font-extrabold text-emerald-700">
-                            {p.offlineSold}
-                          </td>
+                          <th className="py-2.5 px-4 text-center">Offline Sold</th>
                         )}
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {products.map((p) => (
+                        <tr key={p._id} className="hover:bg-slate-50">
+                          <td className="py-2.5 px-4 font-extrabold text-slate-900">{p.sku}</td>
+                          <td className="py-2.5 px-4 font-mono text-xs text-slate-500">
+                            {p.barcode}
+                          </td>
+                          <td className="py-2.5 px-4 text-right font-bold text-slate-900">
+                            ₹{p.price}
+                          </td>
+                          <td className="py-2.5 px-4 text-center font-extrabold text-sky-800">
+                            {p.stock}
+                          </td>
+                          {(isSuperUser || isOfflineMode) && (
+                            <td className="py-2.5 px-4 text-center font-extrabold text-emerald-700">
+                              {p.offlineSold}
+                            </td>
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
-            </div>
+            )}
           </>
         )}
       </main>
