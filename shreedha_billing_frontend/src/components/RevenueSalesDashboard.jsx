@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 
 const CHANNEL_COLORS = {
   Amazon: '#d97706',
@@ -33,10 +33,49 @@ const buildConicGradient = (segments) => {
   return `conic-gradient(${stops.join(', ')})`;
 };
 
-const RevenueSalesDashboard = ({ analytics, loading, onGoToReturns }) => {
+const RevenueSalesDashboard = ({
+  analytics,
+  loading,
+  products = [],
+  selectedBatch,
+  onBatchChange,
+  onGoToReturns,
+  onAddProduct,
+  onRestockProduct,
+  onMarkDefective
+}) => {
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [showRestockModal, setShowRestockModal] = useState(false);
+  const [showDefectiveModal, setShowDefectiveModal] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const [newSkuForm, setNewSkuForm] = useState({
+    sku: '',
+    barcode: '',
+    costPrice: '',
+    price: '',
+    stock: ''
+  });
+
+  const [restockForm, setRestockForm] = useState({
+    productId: '',
+    addQty: '',
+    costPrice: '',
+    moveToNewDec: true
+  });
+
+  const [defectiveForm, setDefectiveForm] = useState({
+    productId: '',
+    qty: 1,
+    reason: ''
+  });
+
   const kpis = analytics?.kpis || {};
   const channels = analytics?.channels || [];
   const skuLedger = analytics?.skuLedger || [];
+  const giftLogs = analytics?.giftLogs || [];
+  const defectiveLogs = analytics?.defectiveLogs || [];
+  const batchCounts = analytics?.batchCounts || { new_dec: 0, till_dec: 0, all: 0 };
   const pkgRate = kpis.packagingRatePerUnit || 45;
 
   const channelPieSegments = channels.map((c) => ({
@@ -49,10 +88,49 @@ const RevenueSalesDashboard = ({ analytics, loading, onGoToReturns }) => {
     { label: 'Product COGS', value: kpis.totalCogs || 0, color: '#334155' },
     { label: `Packaging Charges (₹${pkgRate}/pc)`, value: kpis.totalPackagingCost || 0, color: '#0284c7' },
     { label: 'Return Loss', value: kpis.totalReturnCost || 0, color: '#e11d48' },
+    { label: 'Defective Loss', value: kpis.totalDefectiveLoss || 0, color: '#ea580c' },
     { label: 'True Net Profit', value: Math.max(0, kpis.trueNetProfit || 0), color: '#059669' }
   ];
 
   const totalCostBase = costSplitSegments.reduce((s, x) => s + x.value, 0);
+
+  const handleCreateSku = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await onAddProduct(newSkuForm);
+      setNewSkuForm({ sku: '', barcode: '', costPrice: '', price: '', stock: '' });
+      setShowAddModal(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRestock = async (e) => {
+    e.preventDefault();
+    if (!restockForm.productId) return alert('Select a product');
+    setSaving(true);
+    try {
+      await onRestockProduct(restockForm);
+      setRestockForm({ productId: '', addQty: '', costPrice: '', moveToNewDec: true });
+      setShowRestockModal(false);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDefectiveSubmit = async (e) => {
+    e.preventDefault();
+    if (!defectiveForm.productId) return alert('Select a product');
+    setSaving(true);
+    try {
+      await onMarkDefective(defectiveForm);
+      setDefectiveForm({ productId: '', qty: 1, reason: '' });
+      setShowDefectiveModal(false);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   if (loading && !analytics) {
     return (
@@ -64,12 +142,60 @@ const RevenueSalesDashboard = ({ analytics, loading, onGoToReturns }) => {
 
   return (
     <div className="space-y-4 tabular-nums">
+      {/* Stock Batch Switcher + Admin/IT Stock Action Buttons */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
+          {[
+            { id: 'new_dec', label: `New Dec Stock (${batchCounts.new_dec})` },
+            { id: 'till_dec', label: `Till December Stock (${batchCounts.till_dec})` },
+            { id: 'all', label: `All Combined (${batchCounts.all})` }
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => onBatchChange(tab.id)}
+              className={`px-3.5 py-2 rounded-lg text-xs font-extrabold cursor-pointer transition-all ${
+                selectedBatch === tab.id
+                  ? 'bg-slate-950 text-amber-300 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowAddModal(true)}
+            className="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider cursor-pointer"
+          >
+            + Add New SKU
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowRestockModal(true)}
+            className="bg-slate-900 hover:bg-slate-800 text-amber-300 px-3.5 py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider cursor-pointer"
+          >
+            + Restock SKU
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowDefectiveModal(true)}
+            className="bg-orange-600 hover:bg-orange-700 text-white px-3.5 py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider cursor-pointer"
+          >
+            ⚠ Mark Defective
+          </button>
+        </div>
+      </div>
+
       {/* Top 4 KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs flex flex-col justify-between">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-              Total Stock Value
+              Total Stock Value (Cost)
             </span>
             <span className="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-bold">
               {kpis.totalUnitsLeft || 0} Units Left
@@ -79,7 +205,8 @@ const RevenueSalesDashboard = ({ analytics, loading, onGoToReturns }) => {
             ₹{Math.round(kpis.totalCapitalInvested || 0).toLocaleString('en-IN')}
           </div>
           <div className="text-xs text-slate-500 mt-1">
-            Active inventory across all Shreedha SKUs
+            Defective Marked: <strong className="text-orange-700">{kpis.totalDefectiveUnits || 0} pcs</strong> (₹
+            {Math.round(kpis.totalDefectiveLoss || 0).toLocaleString('en-IN')})
           </div>
         </div>
 
@@ -114,22 +241,27 @@ const RevenueSalesDashboard = ({ analytics, loading, onGoToReturns }) => {
             ₹{Math.round(kpis.trueNetProfit || 0).toLocaleString('en-IN')}
           </div>
           <div className="text-xs text-slate-500 mt-1">
-            After Pkg (₹{Math.round(kpis.totalPackagingCost || 0)}) &amp; Return Loss (₹
-            {Math.round(kpis.totalReturnCost || 0)})
+            After COGS (₹{Math.round(kpis.totalCogs || 0)}), Pkg (₹
+            {Math.round(kpis.totalPackagingCost || 0)}), Ret &amp; Defective
           </div>
         </div>
 
         <div className="bg-slate-950 text-white rounded-2xl p-5 shadow-xs flex flex-col justify-between">
           <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-400">
-            Packaging Charges &amp; Return Loss
+            Packaging, Return &amp; Defective Drain
           </span>
           <div className="text-2xl font-black text-white mt-2">
-            ₹{Math.round((kpis.totalPackagingCost || 0) + (kpis.totalReturnCost || 0)).toLocaleString('en-IN')}
+            ₹
+            {Math.round(
+              (kpis.totalPackagingCost || 0) +
+                (kpis.totalReturnCost || 0) +
+                (kpis.totalDefectiveLoss || 0)
+            ).toLocaleString('en-IN')}
           </div>
           <div className="text-xs text-slate-300 mt-1">
-            Packaging (₹{pkgRate}×{kpis.totalSaleUnits || 0}): ₹
-            {Math.round(kpis.totalPackagingCost || 0).toLocaleString('en-IN')} · Return Loss: ₹
-            {Math.round(kpis.totalReturnCost || 0).toLocaleString('en-IN')}
+            Pkg: ₹{Math.round(kpis.totalPackagingCost || 0)} · Ret: ₹
+            {Math.round(kpis.totalReturnCost || 0)} · Def: ₹
+            {Math.round(kpis.totalDefectiveLoss || 0)}
           </div>
           <button
             type="button"
@@ -185,7 +317,7 @@ const RevenueSalesDashboard = ({ analytics, loading, onGoToReturns }) => {
         <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs">
           <h3 className="text-sm font-extrabold text-slate-900">Revenue Allocation &amp; Cost Split</h3>
           <p className="text-xs text-slate-500 mb-5">
-            Auto packaging charges (₹{pkgRate}/product), return loss, and true net profit
+            Product COGS, auto packaging (₹{pkgRate}/pc), return loss, defective loss &amp; net profit
           </p>
           <div className="flex flex-col sm:flex-row items-center gap-6">
             <div
@@ -199,7 +331,7 @@ const RevenueSalesDashboard = ({ analytics, loading, onGoToReturns }) => {
                 </span>
               </div>
             </div>
-            <div className="flex-1 w-full space-y-2.5 text-xs">
+            <div className="flex-1 w-full space-y-2 text-xs">
               {costSplitSegments.map((seg) => {
                 const pct = totalCostBase > 0 ? (seg.value / totalCostBase) * 100 : 0;
                 return (
@@ -279,23 +411,25 @@ const RevenueSalesDashboard = ({ analytics, loading, onGoToReturns }) => {
               SKU &amp; Price-Wise Revenue Ledger
             </h3>
             <p className="text-xs text-slate-500">
-              Har SKU ka channel-wise price split, ₹{pkgRate}/pc packaging charge, return loss aur net profit
+              Har SKU ka exact channel sale price, cost price, packaging, return loss, defective aur net profit
             </p>
           </div>
           <span className="text-xs font-bold text-slate-500">{skuLedger.length} Active SKUs</span>
         </div>
 
         <div className="overflow-x-auto border border-slate-200 rounded-xl">
-          <table className="w-full text-[13px] text-left border-collapse min-w-[820px]">
+          <table className="w-full text-[13px] text-left border-collapse min-w-[920px]">
             <thead>
               <tr className="bg-slate-100 text-slate-600 uppercase text-[11px] font-black border-b border-slate-200">
                 <th className="py-2.5 px-3.5">SKU</th>
                 <th className="py-2.5 px-3.5">Channel &amp; Price Breakdown</th>
+                <th className="py-2.5 px-3.5 text-right">Cost/Pc</th>
                 <th className="py-2.5 px-3.5 text-center">Net Sold</th>
                 <th className="py-2.5 px-3.5 text-center">Returns</th>
-                <th className="py-2.5 px-3.5 text-right">Pkg (₹{pkgRate}/pc)</th>
-                <th className="py-2.5 px-3.5 text-right">Return Loss</th>
-                <th className="py-2.5 px-3.5 text-right">Total Revenue</th>
+                <th className="py-2.5 px-3.5 text-center">Defective</th>
+                <th className="py-2.5 px-3.5 text-right">Pkg (₹{pkgRate})</th>
+                <th className="py-2.5 px-3.5 text-right">Ret Loss</th>
+                <th className="py-2.5 px-3.5 text-right">Total Rev</th>
                 <th className="py-2.5 px-3.5 text-right">Net Profit</th>
               </tr>
             </thead>
@@ -317,11 +451,17 @@ const RevenueSalesDashboard = ({ analytics, loading, onGoToReturns }) => {
                       ))}
                     </div>
                   </td>
+                  <td className="py-2.5 px-3.5 text-right font-bold text-slate-600">
+                    ₹{row.costPrice || 0}
+                  </td>
                   <td className="py-2.5 px-3.5 text-center font-extrabold text-emerald-700">
                     {row.netUnits}
                   </td>
                   <td className="py-2.5 px-3.5 text-center font-extrabold text-rose-600">
                     {row.returnUnits}
+                  </td>
+                  <td className="py-2.5 px-3.5 text-center font-extrabold text-orange-600">
+                    {row.defectiveUnits || 0}
                   </td>
                   <td className="py-2.5 px-3.5 text-right font-bold text-sky-700">
                     ₹{Math.round(row.packagingCost || 0).toLocaleString('en-IN')}
@@ -339,8 +479,8 @@ const RevenueSalesDashboard = ({ analytics, loading, onGoToReturns }) => {
               ))}
               {skuLedger.length === 0 && (
                 <tr>
-                  <td colSpan="8" className="py-10 text-center text-slate-400 font-semibold">
-                    Abhi koi sale ya return record nahi hua hai.
+                  <td colSpan="10" className="py-10 text-center text-slate-400 font-semibold">
+                    Is stock batch mein abhi koi entry record nahi hui hai.
                   </td>
                 </tr>
               )}
@@ -348,6 +488,375 @@ const RevenueSalesDashboard = ({ analytics, loading, onGoToReturns }) => {
           </table>
         </div>
       </div>
+
+      {/* Gifts / Influencer Log & Defective Log */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-sm font-extrabold text-slate-900">
+              Gifts &amp; Influencer Dispatch Log
+            </h3>
+            <span className="text-xs font-bold text-purple-700">{giftLogs.length} Entries</span>
+          </div>
+          <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-64">
+            <table className="w-full text-xs text-left border-collapse">
+              <thead>
+                <tr className="bg-purple-50 text-purple-900 uppercase text-[10px] font-black border-b border-purple-200">
+                  <th className="py-2 px-3">Date</th>
+                  <th className="py-2 px-3">Type</th>
+                  <th className="py-2 px-3">Given To</th>
+                  <th className="py-2 px-3">SKU</th>
+                  <th className="py-2 px-3 text-center">Qty</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {giftLogs.map((tx) => (
+                  <tr key={tx._id} className="hover:bg-slate-50">
+                    <td className="py-2 px-3 text-slate-500 font-mono text-[11px]">
+                      {new Date(tx.createdAt).toLocaleDateString('en-IN')}
+                    </td>
+                    <td className="py-2 px-3">
+                      <span className="px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 font-extrabold text-[10px]">
+                        {tx.giftType || 'Gift'}
+                      </span>
+                    </td>
+                    <td className="py-2 px-3 font-bold text-slate-900">
+                      {tx.recipientName || tx.note || '—'}
+                    </td>
+                    <td className="py-2 px-3 font-extrabold text-slate-800">{tx.sku}</td>
+                    <td className="py-2 px-3 text-center font-extrabold">{tx.qty}</td>
+                  </tr>
+                ))}
+                {giftLogs.length === 0 && (
+                  <tr>
+                    <td colSpan="5" className="py-6 text-center text-slate-400">
+                      No Gift / Influencer dispatches recorded yet.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-sm font-extrabold text-slate-900">Defective Stock Log</h3>
+            <span className="text-xs font-bold text-orange-700">{defectiveLogs.length} Entries</span>
+          </div>
+          <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-64">
+            <table className="w-full text-xs text-left border-collapse">
+              <thead>
+                <tr className="bg-orange-50 text-orange-900 uppercase text-[10px] font-black border-b border-orange-200">
+                  <th className="py-2 px-3">Date</th>
+                  <th className="py-2 px-3">SKU</th>
+                  <th className="py-2 px-3 text-center">Qty</th>
+                  <th className="py-2 px-3 text-right">Cost Loss</th>
+                  <th className="py-2 px-3">Reason</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {defectiveLogs.map((tx) => (
+                  <tr key={tx._id} className="hover:bg-slate-50">
+                    <td className="py-2 px-3 text-slate-500 font-mono text-[11px]">
+                      {new Date(tx.createdAt).toLocaleDateString('en-IN')}
+                    </td>
+                    <td className="py-2 px-3 font-extrabold text-slate-900">{tx.sku}</td>
+                    <td className="py-2 px-3 text-center font-extrabold text-orange-700">
+                      {tx.qty}
+                    </td>
+                    <td className="py-2 px-3 text-right font-bold text-rose-700">
+                      ₹{tx.totalAmount}
+                    </td>
+                    <td className="py-2 px-3 text-slate-600">{tx.note || 'Defective'}</td>
+                  </tr>
+                ))}
+                {defectiveLogs.length === 0 && (
+                  <tr>
+                    <td colSpan="5" className="py-6 text-center text-slate-400">
+                      No defective items marked yet.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      {/* Add New SKU Modal (New Dec Stock) */}
+      {showAddModal && (
+        <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleCreateSku}
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden"
+          >
+            <div className="bg-emerald-700 text-white px-5 py-3.5 flex items-center justify-between">
+              <h3 className="text-sm font-extrabold uppercase tracking-wider">
+                Add New SKU (New Dec Stock)
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowAddModal(false)}
+                className="text-xs font-bold bg-black/20 px-2.5 py-1 rounded cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="p-5 space-y-3.5 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-black uppercase text-slate-600 mb-1">SKU Code *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. ER4001GLD"
+                    value={newSkuForm.sku}
+                    onChange={(e) => setNewSkuForm({ ...newSkuForm, sku: e.target.value })}
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2 font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-black uppercase text-slate-600 mb-1">
+                    Barcode (Auto if blank)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Auto 4-digit"
+                    value={newSkuForm.barcode}
+                    onChange={(e) => setNewSkuForm({ ...newSkuForm, barcode: e.target.value })}
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2 font-bold"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-black uppercase text-slate-600 mb-1">
+                    Cost Price (₹) *
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    required
+                    placeholder="e.g. 120"
+                    value={newSkuForm.costPrice}
+                    onChange={(e) => setNewSkuForm({ ...newSkuForm, costPrice: e.target.value })}
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2 font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-black uppercase text-slate-600 mb-1">
+                    Web/Off Price (₹) *
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    required
+                    placeholder="e.g. 499"
+                    value={newSkuForm.price}
+                    onChange={(e) => setNewSkuForm({ ...newSkuForm, price: e.target.value })}
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2 font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-black uppercase text-slate-600 mb-1">
+                    Opening Stock *
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    placeholder="e.g. 20"
+                    value={newSkuForm.stock}
+                    onChange={(e) => setNewSkuForm({ ...newSkuForm, stock: e.target.value })}
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2 font-bold"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={saving}
+                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-3 rounded-xl font-black uppercase tracking-wider cursor-pointer"
+              >
+                {saving ? 'Adding...' : 'Add Product to New Dec Stock'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Restock Existing SKU Modal */}
+      {showRestockModal && (
+        <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleRestock}
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden"
+          >
+            <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
+              <h3 className="text-sm font-extrabold uppercase tracking-wider">
+                Add Stock to Existing SKU
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowRestockModal(false)}
+                className="text-xs font-bold bg-slate-800 px-2.5 py-1 rounded cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="p-5 space-y-3.5 text-xs">
+              <div>
+                <label className="block font-black uppercase text-slate-600 mb-1">Select SKU *</label>
+                <select
+                  required
+                  value={restockForm.productId}
+                  onChange={(e) => setRestockForm({ ...restockForm, productId: e.target.value })}
+                  className="w-full border border-slate-300 rounded-xl px-3 py-2.5 font-bold bg-slate-50"
+                >
+                  <option value="">-- Choose SKU --</option>
+                  {products.map((p) => (
+                    <option key={p._id} value={p._id}>
+                      {p.sku} ({p.barcode}) — Stock: {p.stock}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-black uppercase text-slate-600 mb-1">
+                    Add Stock Qty *
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    placeholder="e.g. 50"
+                    value={restockForm.addQty}
+                    onChange={(e) => setRestockForm({ ...restockForm, addQty: e.target.value })}
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2 font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-black uppercase text-slate-600 mb-1">
+                    Purchase Cost / Pc (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="e.g. 120"
+                    value={restockForm.costPrice}
+                    onChange={(e) => setRestockForm({ ...restockForm, costPrice: e.target.value })}
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2 font-bold"
+                  />
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={restockForm.moveToNewDec}
+                  onChange={(e) =>
+                    setRestockForm({ ...restockForm, moveToNewDec: e.target.checked })
+                  }
+                />
+                Track this SKU in New Dec Stock (After Dec)
+              </label>
+
+              <button
+                type="submit"
+                disabled={saving}
+                className="w-full bg-slate-900 hover:bg-slate-800 text-amber-300 py-3 rounded-xl font-black uppercase tracking-wider cursor-pointer"
+              >
+                {saving ? 'Updating...' : 'Confirm Restock'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Mark Defective Modal */}
+      {showDefectiveModal && (
+        <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleDefectiveSubmit}
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden"
+          >
+            <div className="bg-orange-600 text-white px-5 py-3.5 flex items-center justify-between">
+              <h3 className="text-sm font-extrabold uppercase tracking-wider">
+                Mark Product as Defective
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowDefectiveModal(false)}
+                className="text-xs font-bold bg-black/20 px-2.5 py-1 rounded cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="p-5 space-y-3.5 text-xs">
+              <div>
+                <label className="block font-black uppercase text-slate-600 mb-1">Select SKU *</label>
+                <select
+                  required
+                  value={defectiveForm.productId}
+                  onChange={(e) =>
+                    setDefectiveForm({ ...defectiveForm, productId: e.target.value })
+                  }
+                  className="w-full border border-slate-300 rounded-xl px-3 py-2.5 font-bold bg-slate-50"
+                >
+                  <option value="">-- Choose SKU --</option>
+                  {products.map((p) => (
+                    <option key={p._id} value={p._id}>
+                      {p.sku} ({p.barcode}) — Stock: {p.stock}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-black uppercase text-slate-600 mb-1">
+                    Defective Qty *
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    value={defectiveForm.qty}
+                    onChange={(e) => setDefectiveForm({ ...defectiveForm, qty: e.target.value })}
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2 font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-black uppercase text-slate-600 mb-1">
+                    Reason (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Broken stone / Tarnished"
+                    value={defectiveForm.reason}
+                    onChange={(e) =>
+                      setDefectiveForm({ ...defectiveForm, reason: e.target.value })
+                    }
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2 font-bold"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={saving}
+                className="w-full bg-orange-600 hover:bg-orange-700 text-white py-3 rounded-xl font-black uppercase tracking-wider cursor-pointer"
+              >
+                {saving ? 'Updating...' : 'Confirm Mark Defective'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 };

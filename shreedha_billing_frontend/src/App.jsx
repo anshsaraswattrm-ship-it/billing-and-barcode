@@ -34,6 +34,7 @@ function App() {
 
   const [activeTab, setActiveTab] = useState('billing');
   const [selectedSaleChannel, setSelectedSaleChannel] = useState('Offline Store');
+  const [selectedBatch, setSelectedBatch] = useState('all');
 
   const [products, setProducts] = useState([]);
   const [totalOfflineUnitsSold, setTotalOfflineUnitsSold] = useState(0);
@@ -50,6 +51,10 @@ function App() {
   const [customerPhone, setCustomerPhone] = useState('');
   const [paymentMode, setPaymentMode] = useState('Cash');
   const [discount, setDiscount] = useState('');
+
+  const [giftType, setGiftType] = useState('Gift');
+  const [giftRecipientName, setGiftRecipientName] = useState('');
+
   const [submitting, setSubmitting] = useState(false);
   const [billSentBanner, setBillSentBanner] = useState('');
 
@@ -110,10 +115,11 @@ function App() {
     }
   };
 
-  const loadAnalytics = async () => {
+  const loadAnalytics = async (batchOverride) => {
+    const activeBatch = batchOverride || selectedBatch;
     setLoadingAnalytics(true);
     try {
-      const res = await fetch(`${API}/analytics`);
+      const res = await fetch(`${API}/analytics?batch=${encodeURIComponent(activeBatch)}`);
       const data = await res.json();
       if (res.ok) {
         setAnalytics(data);
@@ -123,6 +129,44 @@ function App() {
     } finally {
       setLoadingAnalytics(false);
     }
+  };
+
+  const handleBatchChange = (batchId) => {
+    setSelectedBatch(batchId);
+    loadAnalytics(batchId);
+  };
+
+  const handleAddProduct = async (payload) => {
+    const res = await fetch(`${API}/product/add`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok) return alert(data.message || 'Failed to add product');
+    await Promise.all([loadProducts(), loadAnalytics(selectedBatch)]);
+  };
+
+  const handleRestockProduct = async (payload) => {
+    const res = await fetch(`${API}/product/restock`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok) return alert(data.message || 'Failed to restock');
+    await Promise.all([loadProducts(), loadAnalytics(selectedBatch)]);
+  };
+
+  const handleMarkDefective = async (payload) => {
+    const res = await fetch(`${API}/product/defective`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok) return alert(data.message || 'Failed to mark defective');
+    await Promise.all([loadProducts(), loadAnalytics(selectedBatch)]);
   };
 
   const handleRecordTransaction = async (payload) => {
@@ -137,7 +181,7 @@ function App() {
         alert(data.message || 'Transaction failed');
         return;
       }
-      await Promise.all([loadProducts(), loadAnalytics()]);
+      await Promise.all([loadProducts(), loadAnalytics(selectedBatch)]);
     } catch {
       alert('Backend server not reachable');
     }
@@ -162,7 +206,7 @@ function App() {
   useEffect(() => {
     if (panelUser) {
       loadProducts();
-      loadAnalytics();
+      loadAnalytics(selectedBatch);
     }
   }, [panelUser]);
 
@@ -171,7 +215,7 @@ function App() {
     if (activeTab === 'billing') {
       scannerRef.current?.focus();
     } else if (activeTab === 'revenue' || activeTab === 'returns') {
-      loadAnalytics();
+      loadAnalytics(selectedBatch);
     }
   }, [activeTab, panelUser]);
 
@@ -216,6 +260,7 @@ function App() {
 
   const isOfflineMode = selectedSaleChannel === 'Offline Store';
   const isGiftMode = selectedSaleChannel === 'Gifts / Influencer';
+  const isMarketplaceMode = ['Amazon', 'Flipkart', 'Myntra'].includes(selectedSaleChannel);
 
   const handleScan = async (e) => {
     e.preventDefault();
@@ -243,7 +288,8 @@ function App() {
             productId: item._id,
             sku: item.sku,
             barcode: item.barcode,
-            price: isGiftMode ? 0 : item.price,
+            basePrice: item.price,
+            price: isGiftMode ? 0 : isMarketplaceMode ? '' : item.price,
             stock: item.stock,
             qty: 1
           }
@@ -251,9 +297,7 @@ function App() {
       });
 
       setScanMsg(
-        `SCANNED (${selectedSaleChannel}): ${item.sku} | ${item.barcode} | ₹${
-          isGiftMode ? 0 : item.price
-        }`
+        `SCANNED (${selectedSaleChannel}): ${item.sku} | ${item.barcode} | Base ₹${item.price}`
       );
       setBarcode('');
     } catch {
@@ -271,7 +315,8 @@ function App() {
           return { ...c, qty: Math.max(1, parseInt(value, 10) || 1) };
         }
         if (field === 'price') {
-          return { ...c, price: isGiftMode ? 0 : Math.max(0, parseFloat(value) || 0) };
+          if (isGiftMode) return { ...c, price: 0 };
+          return { ...c, price: value === '' ? '' : Math.max(0, parseFloat(value) || 0) };
         }
         return { ...c, [field]: value };
       })
@@ -299,6 +344,17 @@ function App() {
   const handleSubmitSale = async (e) => {
     e.preventDefault();
     if (cart.length === 0) return alert('Scan at least 1 item');
+
+    if (isMarketplaceMode) {
+      const missingPrice = cart.some((c) => c.price === '' || c.price === undefined);
+      if (missingPrice) {
+        return alert(`Please enter Actual Sale Price for all ${selectedSaleChannel} items`);
+      }
+    }
+
+    if (isGiftMode && !giftRecipientName.trim()) {
+      return alert('Please enter Recipient / Influencer Name');
+    }
 
     setSubmitting(true);
     try {
@@ -337,7 +393,9 @@ function App() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             channel: selectedSaleChannel,
-            items: cart.map((c) => ({ ...c, price: isGiftMode ? 0 : c.price }))
+            recipientName: isGiftMode ? giftRecipientName.trim() : '',
+            giftType: isGiftMode ? giftType : '',
+            items: cart.map((c) => ({ ...c, price: isGiftMode ? 0 : Number(c.price) || 0 }))
           })
         });
         const data = await res.json();
@@ -345,16 +403,19 @@ function App() {
 
         await loadProducts();
         setBillSentBanner(
-          `${selectedSaleChannel} Saved (${totalQtyInCart} pcs · ₹${grandTotal.toLocaleString('en-IN')})`
+          isGiftMode
+            ? `${giftType} Dispatched to ${giftRecipientName.trim()} (${totalQtyInCart} pcs)`
+            : `${selectedSaleChannel} Saved (${totalQtyInCart} pcs · ₹${grandTotal.toLocaleString('en-IN')})`
         );
       }
 
-      await loadAnalytics();
+      await loadAnalytics(selectedBatch);
       setCart([]);
       setCustomerName('');
       setCustomerPhone('');
       setDiscount('');
       setPaymentMode('Cash');
+      setGiftRecipientName('');
       setScanMsg('');
     } catch {
       alert('Backend server not reachable');
@@ -384,7 +445,13 @@ function App() {
           <RevenueSalesDashboard
             analytics={analytics}
             loading={loadingAnalytics}
+            products={products}
+            selectedBatch={selectedBatch}
+            onBatchChange={handleBatchChange}
             onGoToReturns={() => setActiveTab('returns')}
+            onAddProduct={handleAddProduct}
+            onRestockProduct={handleRestockProduct}
+            onMarkDefective={handleMarkDefective}
           />
         ) : activeTab === 'returns' ? (
           <SalesReturnDashboard
@@ -475,7 +542,12 @@ function App() {
                 <div className="bg-slate-900 text-white px-4 py-3 flex items-center justify-between gap-2 text-xs sm:text-[13px] font-extrabold uppercase tracking-wider">
                   <span>{selectedSaleChannel} — Itemised Sale Sheet</span>
                   <span className="text-amber-300 text-[11px] sm:text-xs">
-                    {isGiftMode ? 'Free Dispatch (₹0)' : 'Qty & Rate Editable'} • Auto ₹45/pc Packaging
+                    {isGiftMode
+                      ? 'Free Dispatch (₹0)'
+                      : isMarketplaceMode
+                        ? 'Enter Actual Channel Sale Price'
+                        : 'Qty & Rate Editable'}{' '}
+                    • Auto ₹45/pc Packaging
                   </span>
                 </div>
 
@@ -488,15 +560,17 @@ function App() {
                         <th className="py-2.5 px-3">Barcode</th>
                         <th className="py-2.5 px-3 text-center">Avail</th>
                         <th className="py-2.5 px-3 text-center">Qty</th>
-                        <th className="py-2.5 px-3 text-right">Rate (₹)</th>
+                        <th className="py-2.5 px-3 text-right">
+                          {isMarketplaceMode ? 'Actual Price (₹)' : 'Rate (₹)'}
+                        </th>
                         <th className="py-2.5 px-3 text-right">Amount (₹)</th>
                         <th className="py-2.5 px-3 text-center w-12">Del</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200 bg-white">
                       {cart.map((c, idx) => {
-                        const effectivePrice = isGiftMode ? 0 : Number(c.price) || 0;
-                        const lineTotal = effectivePrice * c.qty;
+                        const numericPrice = isGiftMode ? 0 : Number(c.price) || 0;
+                        const lineTotal = numericPrice * c.qty;
                         return (
                           <tr key={c.productId} className="hover:bg-amber-50/40 transition-colors">
                             <td className="py-2.5 px-3 font-bold text-slate-500">{idx + 1}</td>
@@ -528,16 +602,27 @@ function App() {
                               />
                             </td>
                             <td className="py-2.5 px-3 text-right">
+                              {isMarketplaceMode && (
+                                <div className="text-[10px] font-bold text-slate-400 mb-0.5">
+                                  Barcode: ₹{c.basePrice ?? 0}
+                                </div>
+                              )}
                               <input
                                 type="number"
                                 min="0"
                                 step="0.01"
+                                required
                                 disabled={isGiftMode}
-                                value={effectivePrice}
+                                placeholder={isMarketplaceMode ? 'Actual ₹' : '0'}
+                                value={isGiftMode ? 0 : c.price}
                                 onChange={(e) =>
                                   updateCartField(c.productId, 'price', e.target.value)
                                 }
-                                className="w-24 text-right font-extrabold text-[13px] text-slate-900 bg-white border border-slate-300 rounded px-2 py-1 outline-none focus:border-slate-900 disabled:bg-slate-100 disabled:text-slate-500"
+                                className={`w-24 text-right font-extrabold text-[13px] rounded px-2 py-1 outline-none ${
+                                  isMarketplaceMode
+                                    ? 'bg-amber-50 border-2 border-amber-500 text-slate-950 focus:border-slate-900'
+                                    : 'bg-white border border-slate-300 text-slate-900 focus:border-slate-900'
+                                } disabled:bg-slate-100 disabled:text-slate-500`}
                               />
                             </td>
                             <td className="py-2.5 px-3 text-right font-black text-slate-950">
@@ -701,17 +786,58 @@ function App() {
                           </div>
                         </>
                       ) : isGiftMode ? (
-                        <div className="bg-purple-50 border border-purple-200 rounded-xl p-3.5 text-xs text-purple-900 space-y-1">
-                          <div className="font-extrabold">Gifts / Influencer Mode (₹0 Revenue)</div>
-                          <p className="text-purple-800">
-                            Free gifting ke liye items scan karein — revenue <strong>₹0</strong> rahega, stock deduct hoga, aur ₹45/pc packaging charge dashboard mein automatically count hoga.
-                          </p>
+                        <div className="space-y-3 bg-purple-50 border border-purple-200 rounded-xl p-3.5">
+                          <div>
+                            <label className="block text-[11px] font-black uppercase text-purple-900 mb-1.5">
+                              Dispatch Type *
+                            </label>
+                            <div className="grid grid-cols-2 gap-2">
+                              {['Gift', 'Influencer'].map((t) => (
+                                <button
+                                  key={t}
+                                  type="button"
+                                  onClick={() => setGiftType(t)}
+                                  className={`py-2 rounded-lg text-xs font-extrabold border cursor-pointer transition-colors ${
+                                    giftType === t
+                                      ? 'bg-purple-700 text-white border-purple-700'
+                                      : 'bg-white text-purple-800 border-purple-300 hover:bg-purple-100'
+                                  }`}
+                                >
+                                  {t}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-black uppercase text-purple-900 mb-1.5">
+                              {giftType === 'Influencer' ? 'Influencer Name *' : 'Gift Given To (Name) *'}
+                            </label>
+                            <input
+                              type="text"
+                              required
+                              placeholder={
+                                giftType === 'Influencer'
+                                  ? 'e.g. @riya_fashion / Riya Sharma'
+                                  : 'e.g. Rahul Verma / Client Name'
+                              }
+                              value={giftRecipientName}
+                              onChange={(e) => setGiftRecipientName(e.target.value)}
+                              className="w-full bg-white border border-purple-300 focus:border-purple-700 rounded-lg px-3 py-2.5 text-[13px] font-bold outline-none"
+                            />
+                          </div>
                         </div>
                       ) : (
                         <div className="bg-sky-50 border border-sky-200 rounded-xl p-3.5 text-xs text-sky-900 space-y-1">
-                          <div className="font-extrabold">Auto-Sync Mode Active</div>
+                          <div className="font-extrabold">
+                            {isMarketplaceMode
+                              ? `${selectedSaleChannel} Actual Price Mode`
+                              : 'Website Auto-Sync Mode'}
+                          </div>
                           <p className="text-sky-800">
-                            Scan kiye hue items seedha <strong>{selectedSaleChannel}</strong> ki sale mein save honge, stock deduct hoga, aur ₹45/pc packaging charge dashboard mein judega.
+                            {isMarketplaceMode
+                              ? `Scan karke left table mein ${selectedSaleChannel} ka actual selling price enter karein — wahi exact amount database aur dashboard mein save hoga.`
+                              : 'Scan kiye hue items seedha Website ki sale mein save honge, stock deduct hoga, aur ₹45/pc packaging charge dashboard mein judega.'}
                           </p>
                         </div>
                       )}
@@ -761,7 +887,7 @@ function App() {
                           : isOfflineMode
                             ? 'Generate & Send PDF'
                             : isGiftMode
-                              ? 'Record Gift / Influencer Dispatch'
+                              ? `Record ${giftType} Dispatch`
                               : `Record ${selectedSaleChannel} Sale`}
                       </button>
                     </div>
