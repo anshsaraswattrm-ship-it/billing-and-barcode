@@ -1,16 +1,23 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
+
+const IMAGE_UPLOAD_ENDPOINT = '/api/pos/product'; // backend route match kar lena
 
 const StockManagerDashboard = ({
   products = [],
   onAddProduct,
   onRestockProduct,
-  onMarkDefective
+  onMarkDefective,
+  onUpdateProductImage
 }) => {
   const [search, setSearch] = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
   const [showRestockModal, setShowRestockModal] = useState(false);
   const [showDefectiveModal, setShowDefectiveModal] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [uploadingId, setUploadingId] = useState(null);
+  const [localImages, setLocalImages] = useState({});
+  const rowFileInputRef = useRef(null);
+  const pendingProductRef = useRef(null);
 
   const [newSkuForm, setNewSkuForm] = useState({
     sku: '',
@@ -45,6 +52,54 @@ const StockManagerDashboard = ({
         String(p.barcode || '').toLowerCase().includes(q)
     );
   }, [products, search]);
+
+  const triggerRowImagePick = (product) => {
+    if (uploadingId) return;
+    pendingProductRef.current = product;
+    rowFileInputRef.current?.click();
+  };
+
+  const handleRowImageChange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    const product = pendingProductRef.current;
+    pendingProductRef.current = null;
+    if (!file || !product?._id) return;
+
+    setUploadingId(product._id);
+    try {
+      let nextUrl = '';
+
+      if (typeof onUpdateProductImage === 'function') {
+        const result = await onUpdateProductImage(product, file);
+        nextUrl = result?.imageUrl || result?.product?.imageUrl || '';
+      } else {
+        const formData = new FormData();
+        formData.append('image', file);
+        formData.append('sku', product.sku || '');
+        formData.append('barcode', String(product.barcode || ''));
+
+        const res = await fetch(`${IMAGE_UPLOAD_ENDPOINT}/${product._id}/image`, {
+          method: 'PATCH',
+          body: formData
+        });
+        if (!res.ok) throw new Error('Image upload failed');
+        const data = await res.json();
+        nextUrl = data?.imageUrl || data?.product?.imageUrl || '';
+      }
+
+      if (nextUrl) {
+        setLocalImages((prev) => ({ ...prev, [product._id]: nextUrl }));
+      } else {
+        setLocalImages((prev) => ({ ...prev, [product._id]: URL.createObjectURL(file) }));
+      }
+    } catch (err) {
+      console.error('Row image upload failed:', err);
+      alert('Image upload nahi ho payi, backend route/auth check kar le.');
+    } finally {
+      setUploadingId(null);
+    }
+  };
 
   const handleCreateSku = async (e) => {
     e.preventDefault();
@@ -94,6 +149,14 @@ const StockManagerDashboard = ({
 
   return (
     <div className="space-y-4 tabular-nums">
+      <input
+        ref={rowFileInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleRowImageChange}
+        className="hidden"
+      />
+
       {/* Top Action Bar */}
       <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -160,48 +223,60 @@ const StockManagerDashboard = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white">
-              {filteredProducts.map((p) => (
-                <tr key={p._id} className="hover:bg-slate-50">
-                  <td className="py-2 px-3.5">
-                    {p.imageUrl ? (
-                      <img
-                        src={p.imageUrl}
-                        alt={p.sku}
-                        className="w-10 h-10 rounded-lg object-cover border border-slate-200"
-                      />
-                    ) : (
-                      <div className="w-10 h-10 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center text-[10px] font-bold text-slate-400">
-                        N/A
-                      </div>
-                    )}
-                  </td>
-                  <td className="py-2.5 px-3.5 font-extrabold text-slate-900">{p.sku}</td>
-                  <td className="py-2.5 px-3.5 font-bold text-slate-700">
-                    {p.productCode || '—'}
-                  </td>
-                  <td className="py-2.5 px-3.5 font-mono text-xs text-slate-500">{p.barcode}</td>
-                  <td className="py-2.5 px-3.5">
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                        p.stockBatch === 'new_dec'
-                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          : 'bg-slate-100 text-slate-600'
-                      }`}
-                    >
-                      {p.stockBatch === 'new_dec' ? 'New Dec' : 'Till Dec'}
-                    </span>
-                  </td>
-                  <td className="py-2.5 px-3.5 text-right font-bold text-slate-900">
-                    ₹{Number(p.price || 0).toLocaleString('en-IN')}
-                  </td>
-                  <td className="py-2.5 px-3.5 text-center font-extrabold text-sky-800">
-                    {p.stock}
-                  </td>
-                  <td className="py-2.5 px-3.5 text-center font-extrabold text-orange-600">
-                    {p.defectiveCount || 0}
-                  </td>
-                </tr>
-              ))}
+              {filteredProducts.map((p) => {
+                const activeImg = localImages[p._id] || p.imageUrl;
+                const isUploading = uploadingId === p._id;
+                return (
+                  <tr key={p._id} className="hover:bg-slate-50">
+                    <td className="py-2 px-3.5">
+                      <button
+                        type="button"
+                        onClick={() => triggerRowImagePick(p)}
+                        disabled={isUploading}
+                        title="Click karke image upload/change karo"
+                        className="w-10 h-10 rounded-lg bg-slate-100 border border-slate-200 hover:border-emerald-600 overflow-hidden flex items-center justify-center text-[10px] font-bold text-slate-400 cursor-pointer transition-colors disabled:opacity-60"
+                      >
+                        {isUploading ? (
+                          <span className="text-emerald-700">...</span>
+                        ) : activeImg ? (
+                          <img
+                            src={activeImg}
+                            alt={p.sku}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          'N/A'
+                        )}
+                      </button>
+                    </td>
+                    <td className="py-2.5 px-3.5 font-extrabold text-slate-900">{p.sku}</td>
+                    <td className="py-2.5 px-3.5 font-bold text-slate-700">
+                      {p.productCode || '—'}
+                    </td>
+                    <td className="py-2.5 px-3.5 font-mono text-xs text-slate-500">{p.barcode}</td>
+                    <td className="py-2.5 px-3.5">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                          p.stockBatch === 'new_dec'
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {p.stockBatch === 'new_dec' ? 'New Dec' : 'Till Dec'}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3.5 text-right font-bold text-slate-900">
+                      ₹{Number(p.price || 0).toLocaleString('en-IN')}
+                    </td>
+                    <td className="py-2.5 px-3.5 text-center font-extrabold text-sky-800">
+                      {p.stock}
+                    </td>
+                    <td className="py-2.5 px-3.5 text-center font-extrabold text-orange-600">
+                      {p.defectiveCount || 0}
+                    </td>
+                  </tr>
+                );
+              })}
               {filteredProducts.length === 0 && (
                 <tr>
                   <td colSpan="8" className="py-10 text-center text-slate-400 font-semibold">
