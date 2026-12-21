@@ -26,7 +26,7 @@ const BarcodePreviewCard = ({ product }) => {
       JsBarcode(svgRef.current, String(product.barcode), {
         format: 'CODE128',
         width: 1.8,
-        height: 32,
+        height: 34,
         displayValue: true,
         fontSize: 10,
         textMargin: 0,
@@ -48,17 +48,17 @@ const BarcodePreviewCard = ({ product }) => {
         </div>
       </div>
 
-      <div className="my-0.5 flex justify-center w-full overflow-hidden">
-        <svg ref={svgRef} className="w-full max-w-[180px]" />
-      </div>
-
-      <div className="flex items-baseline justify-between gap-2 pt-1 mt-0.5 border-t border-dashed border-stone-200 w-full">
+      <div className="flex items-baseline justify-between gap-2 pb-1 mt-1 mb-0.5 border-b border-dashed border-stone-200 w-full">
         <span className="text-[9.5px] font-semibold text-stone-600 truncate text-left">
           {WEBSITE_TEXT}
         </span>
         <span className="text-[10.5px] font-black font-mono text-stone-950 shrink-0 text-right">
           {codedPrice}
         </span>
+      </div>
+
+      <div className="my-0.5 flex justify-center w-full overflow-hidden">
+        <svg ref={svgRef} className="w-full max-w-[180px]" />
       </div>
     </div>
   );
@@ -127,11 +127,11 @@ const AddProductDashboard = ({ products = [], onGoToBilling }) => {
         return `
           <div class="label">
             <div class="brand">${BRAND_NAME}</div>
-            <svg id="bc-${i}"></svg>
             <div class="meta">
               <span class="website">${WEBSITE_TEXT}</span>
               <span class="price">${escapeHtml(codedPrice)}</span>
             </div>
+            <svg id="bc-${i}"></svg>
           </div>
         `;
       })
@@ -184,22 +184,15 @@ const AddProductDashboard = ({ products = [], onGoToBilling }) => {
               line-height: 1.1;
               margin-bottom: 0.4mm;
             }
-            svg {
-              width: 100% !important;
-              max-width: 29mm !important;
-              height: auto !important;
-              display: block;
-              margin: 0 auto;
-            }
             .meta {
               width: 100%;
               display: flex;
               align-items: baseline;
               justify-content: space-between;
               gap: 1mm;
-              margin-top: 0.5mm;
-              padding-top: 0.4mm;
-              border-top: 0.5px dashed #aaa;
+              margin-bottom: 0.5mm;
+              padding-bottom: 0.4mm;
+              border-bottom: 0.5px dashed #aaa;
             }
             .website {
               font-size: 5.5px;
@@ -218,6 +211,13 @@ const AddProductDashboard = ({ products = [], onGoToBilling }) => {
               text-align: right;
               white-space: nowrap;
               flex-shrink: 0;
+            }
+            svg {
+              width: 100% !important;
+              max-width: 29mm !important;
+              height: auto !important;
+              display: block;
+              margin: 0 auto;
             }
             @media print {
               body {
@@ -242,7 +242,7 @@ const AddProductDashboard = ({ products = [], onGoToBilling }) => {
                   JsBarcode("#bc-" + i, codes[i], {
                     format: "CODE128",
                     width: 1.25,
-                    height: 20,
+                    height: 22,
                     displayValue: true,
                     fontSize: 7.5,
                     textMargin: 0,
