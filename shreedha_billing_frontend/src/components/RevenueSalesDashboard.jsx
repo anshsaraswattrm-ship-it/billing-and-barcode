@@ -1,8 +1,12 @@
 import React, { useState } from 'react';
 
+const MARKETPLACES = ['Amazon', 'Flipkart', 'Ajio', 'Etsy', 'Myntra'];
+
 const CHANNEL_COLORS = {
   Amazon: '#d97706',
   Flipkart: '#0284c7',
+  Ajio: '#0f766e',
+  Etsy: '#ea580c',
   Myntra: '#db2777',
   Website: '#9f1239',
   'Offline Store': '#059669',
@@ -12,6 +16,8 @@ const CHANNEL_COLORS = {
 const CHANNEL_BADGES = {
   Amazon: 'bg-amber-50 text-amber-800 border-amber-200',
   Flipkart: 'bg-sky-50 text-sky-800 border-sky-200',
+  Ajio: 'bg-teal-50 text-teal-800 border-teal-200',
+  Etsy: 'bg-orange-50 text-orange-800 border-orange-200',
   Myntra: 'bg-pink-50 text-pink-800 border-pink-200',
   Website: 'bg-rose-50 text-rose-800 border-rose-200',
   'Offline Store': 'bg-emerald-50 text-emerald-800 border-emerald-200',
@@ -36,38 +42,31 @@ const buildConicGradient = (segments) => {
 const RevenueSalesDashboard = ({
   analytics,
   loading,
-  products = [],
   selectedBatch,
   onBatchChange,
   onGoToReturns,
-  onAddProduct,
-  onRestockProduct,
-  onMarkDefective
+  onUploadPurchasedBill,
+  onUploadMonthlyReport
 }) => {
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [showRestockModal, setShowRestockModal] = useState(false);
-  const [showDefectiveModal, setShowDefectiveModal] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [showBillModal, setShowBillModal] = useState(false);
+  const [reportMarketplace, setReportMarketplace] = useState('');
+  const [uploading, setUploading] = useState(false);
 
-  const [newSkuForm, setNewSkuForm] = useState({
-    sku: '',
-    barcode: '',
-    costPrice: '',
-    price: '',
-    stock: ''
+  const activeUploadBatch = selectedBatch === 'new_dec' ? 'new_dec' : 'till_dec';
+
+  const [billForm, setBillForm] = useState({
+    file: null,
+    amount: '',
+    note: '',
+    stockBatch: activeUploadBatch
   });
 
-  const [restockForm, setRestockForm] = useState({
-    productId: '',
-    addQty: '',
-    costPrice: '',
-    moveToNewDec: true
-  });
-
-  const [defectiveForm, setDefectiveForm] = useState({
-    productId: '',
-    qty: 1,
-    reason: ''
+  const [reportForm, setReportForm] = useState({
+    file: null,
+    monthLabel: '',
+    finalAmount: '',
+    note: '',
+    stockBatch: activeUploadBatch
   });
 
   const kpis = analytics?.kpis || {};
@@ -75,6 +74,8 @@ const RevenueSalesDashboard = ({
   const skuLedger = analytics?.skuLedger || [];
   const giftLogs = analytics?.giftLogs || [];
   const defectiveLogs = analytics?.defectiveLogs || [];
+  const purchasedBills = analytics?.uploads?.purchasedBills || [];
+  const monthlyReports = analytics?.uploads?.monthlyReports || [];
   const batchCounts = analytics?.batchCounts || { new_dec: 0, till_dec: 0, all: 0 };
   const pkgRate = kpis.packagingRatePerUnit || 45;
 
@@ -94,41 +95,57 @@ const RevenueSalesDashboard = ({
 
   const totalCostBase = costSplitSegments.reduce((s, x) => s + x.value, 0);
 
-  const handleCreateSku = async (e) => {
+  const openBillUploadModal = () => {
+    setBillForm({
+      file: null,
+      amount: '',
+      note: '',
+      stockBatch: selectedBatch === 'new_dec' ? 'new_dec' : 'till_dec'
+    });
+    setShowBillModal(true);
+  };
+
+  const openReportUploadModal = (marketplace) => {
+    setReportForm({
+      file: null,
+      monthLabel: '',
+      finalAmount: '',
+      note: '',
+      stockBatch: selectedBatch === 'new_dec' ? 'new_dec' : 'till_dec'
+    });
+    setReportMarketplace(marketplace);
+  };
+
+  const handleBillUploadSubmit = async (e) => {
     e.preventDefault();
-    setSaving(true);
+    if (!billForm.file) return alert('Please select a purchased bill file');
+    setUploading(true);
     try {
-      await onAddProduct(newSkuForm);
-      setNewSkuForm({ sku: '', barcode: '', costPrice: '', price: '', stock: '' });
-      setShowAddModal(false);
+      await onUploadPurchasedBill(billForm);
+      setShowBillModal(false);
+    } catch (err) {
+      alert(err.message || 'Purchased bill upload failed');
     } finally {
-      setSaving(false);
+      setUploading(false);
     }
   };
 
-  const handleRestock = async (e) => {
+  const handleReportUploadSubmit = async (e) => {
     e.preventDefault();
-    if (!restockForm.productId) return alert('Select a product');
-    setSaving(true);
-    try {
-      await onRestockProduct(restockForm);
-      setRestockForm({ productId: '', addQty: '', costPrice: '', moveToNewDec: true });
-      setShowRestockModal(false);
-    } finally {
-      setSaving(false);
+    if (!reportForm.file && reportForm.finalAmount === '') {
+      return alert('Please upload report file or enter final payout amount');
     }
-  };
-
-  const handleDefectiveSubmit = async (e) => {
-    e.preventDefault();
-    if (!defectiveForm.productId) return alert('Select a product');
-    setSaving(true);
+    setUploading(true);
     try {
-      await onMarkDefective(defectiveForm);
-      setDefectiveForm({ productId: '', qty: 1, reason: '' });
-      setShowDefectiveModal(false);
+      await onUploadMonthlyReport({
+        ...reportForm,
+        marketplace: reportMarketplace
+      });
+      setReportMarketplace('');
+    } catch (err) {
+      alert(err.message || 'Monthly report upload failed');
     } finally {
-      setSaving(false);
+      setUploading(false);
     }
   };
 
@@ -142,51 +159,55 @@ const RevenueSalesDashboard = ({
 
   return (
     <div className="space-y-4 tabular-nums">
-      {/* Stock Batch Switcher + Admin/IT Stock Action Buttons */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
-          {[
-            { id: 'new_dec', label: `New Dec Stock (${batchCounts.new_dec})` },
-            { id: 'till_dec', label: `Till December Stock (${batchCounts.till_dec})` },
-            { id: 'all', label: `All Combined (${batchCounts.all})` }
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => onBatchChange(tab.id)}
-              className={`px-3.5 py-2 rounded-lg text-xs font-extrabold cursor-pointer transition-all ${
-                selectedBatch === tab.id
-                  ? 'bg-slate-950 text-amber-300 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+      {/* Stock Batch Switcher + Purchased Bill & Marketplace Monthly Report Uploads */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-2xs flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
+            {[
+              { id: 'new_dec', label: `New Dec Stock (${batchCounts.new_dec})` },
+              { id: 'till_dec', label: `Till December Stock (${batchCounts.till_dec})` },
+              { id: 'all', label: `All Combined (${batchCounts.all})` }
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => onBatchChange(tab.id)}
+                className={`px-3.5 py-2 rounded-lg text-xs font-extrabold cursor-pointer transition-all ${
+                  selectedBatch === tab.id
+                    ? 'bg-slate-950 text-amber-300 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={openBillUploadModal}
+            className="bg-slate-900 hover:bg-slate-800 text-amber-300 px-3.5 py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider cursor-pointer transition-colors"
+          >
+            + Upload Purchased Bill
+          </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setShowAddModal(true)}
-            className="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider cursor-pointer"
-          >
-            + Add New SKU
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowRestockModal(true)}
-            className="bg-slate-900 hover:bg-slate-800 text-amber-300 px-3.5 py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider cursor-pointer"
-          >
-            + Restock SKU
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowDefectiveModal(true)}
-            className="bg-orange-600 hover:bg-orange-700 text-white px-3.5 py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider cursor-pointer"
-          >
-            ⚠ Mark Defective
-          </button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 mr-1">
+            Monthly Report:
+          </span>
+          {MARKETPLACES.map((mp) => (
+            <button
+              key={mp}
+              type="button"
+              onClick={() => openReportUploadModal(mp)}
+              className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold border cursor-pointer transition-all hover:opacity-90 ${
+                CHANNEL_BADGES[mp]
+              }`}
+            >
+              ↑ {mp}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -278,7 +299,7 @@ const RevenueSalesDashboard = ({
         <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs">
           <h3 className="text-sm font-extrabold text-slate-900">Channel Revenue Pie Share</h3>
           <p className="text-xs text-slate-500 mb-5">
-            Revenue distribution across Amazon, Flipkart, Myntra, Website, Offline Store &amp; Gifts
+            Revenue distribution across Amazon, Flipkart, Ajio, Etsy, Myntra, Website, Offline Store &amp; Gifts
           </p>
           <div className="flex flex-col sm:flex-row items-center gap-6">
             <div
@@ -292,13 +313,13 @@ const RevenueSalesDashboard = ({
                 </span>
               </div>
             </div>
-            <div className="flex-1 w-full space-y-2.5 text-xs">
+            <div className="flex-1 w-full space-y-2 text-xs">
               {channels.map((c) => (
                 <div key={c.channel} className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <span
                       className="w-2.5 h-2.5 rounded-full"
-                      style={{ backgroundColor: CHANNEL_COLORS[c.channel] }}
+                      style={{ backgroundColor: CHANNEL_COLORS[c.channel] || '#64748b' }}
                     />
                     <span className="font-bold text-slate-700">{c.channel}</span>
                   </div>
@@ -371,7 +392,7 @@ const RevenueSalesDashboard = ({
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {channels.map((c) => (
             <div
               key={c.channel}
@@ -380,7 +401,7 @@ const RevenueSalesDashboard = ({
               <div className="flex items-center justify-between gap-2">
                 <span
                   className={`text-[11px] font-extrabold px-2.5 py-0.5 rounded-full border ${
-                    CHANNEL_BADGES[c.channel]
+                    CHANNEL_BADGES[c.channel] || 'bg-slate-100 text-slate-700 border-slate-200'
                   }`}
                 >
                   {c.channel}
@@ -391,6 +412,11 @@ const RevenueSalesDashboard = ({
               </div>
               <div className="text-xl font-black text-slate-900 mt-3">
                 ₹{Math.round(c.netRevenue).toLocaleString('en-IN')}
+                {c.reportedPayout !== null && c.reportedPayout !== undefined && (
+                  <span className="ml-1.5 text-[10px] font-bold text-emerald-700">
+                    (Report)
+                  </span>
+                )}
               </div>
               <div className="flex items-center justify-between text-xs mt-2 pt-2 border-t border-slate-200/80">
                 <span className="font-bold text-slate-600">Net: {c.netUnits} pcs</span>
@@ -400,6 +426,133 @@ const RevenueSalesDashboard = ({
               </div>
             </div>
           ))}
+        </div>
+      </div>
+
+      {/* Uploaded Purchased Bills & Monthly Marketplace Reports */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-sm font-extrabold text-slate-900">Purchased Bills</h3>
+            <span className="text-xs font-bold text-slate-500">{purchasedBills.length} Files</span>
+          </div>
+          <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-60">
+            <table className="w-full text-xs text-left border-collapse">
+              <thead>
+                <tr className="bg-slate-100 text-slate-700 uppercase text-[10px] font-black border-b border-slate-200">
+                  <th className="py-2 px-3">Date</th>
+                  <th className="py-2 px-3">Batch</th>
+                  <th className="py-2 px-3">File</th>
+                  <th className="py-2 px-3 text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {purchasedBills.map((doc) => (
+                  <tr key={doc._id} className="hover:bg-slate-50">
+                    <td className="py-2 px-3 font-mono text-[11px] text-slate-500">
+                      {new Date(doc.createdAt).toLocaleDateString('en-IN')}
+                    </td>
+                    <td className="py-2 px-3 font-bold text-slate-700">
+                      {doc.stockBatch === 'new_dec' ? 'New Dec' : 'Till Dec'}
+                    </td>
+                    <td className="py-2 px-3">
+                      {doc.fileUrl ? (
+                        <a
+                          href={doc.fileUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-bold text-sky-700 underline truncate block max-w-[200px]"
+                        >
+                          {doc.fileName || 'View Bill'}
+                        </a>
+                      ) : (
+                        <span className="text-slate-500">{doc.fileName || '—'}</span>
+                      )}
+                    </td>
+                    <td className="py-2 px-3 text-right font-extrabold text-slate-900">
+                      {doc.finalAmount !== null && doc.finalAmount !== undefined
+                        ? `₹${Math.round(doc.finalAmount).toLocaleString('en-IN')}`
+                        : '—'}
+                    </td>
+                  </tr>
+                ))}
+                {purchasedBills.length === 0 && (
+                  <tr>
+                    <td colSpan="4" className="py-6 text-center text-slate-400">
+                      Abhi koi purchased bill upload nahi hua hai.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-sm font-extrabold text-slate-900">
+              Marketplace Monthly Reports
+            </h3>
+            <span className="text-xs font-bold text-slate-500">{monthlyReports.length} Reports</span>
+          </div>
+          <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-60">
+            <table className="w-full text-xs text-left border-collapse">
+              <thead>
+                <tr className="bg-slate-100 text-slate-700 uppercase text-[10px] font-black border-b border-slate-200">
+                  <th className="py-2 px-3">Platform</th>
+                  <th className="py-2 px-3">Batch</th>
+                  <th className="py-2 px-3">File / Month</th>
+                  <th className="py-2 px-3 text-right">Final Payout</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {monthlyReports.map((doc) => (
+                  <tr key={doc._id} className="hover:bg-slate-50">
+                    <td className="py-2 px-3">
+                      <span
+                        className={`px-2 py-0.5 rounded-full border font-extrabold text-[10px] ${
+                          CHANNEL_BADGES[doc.marketplace] || 'bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        {doc.marketplace}
+                      </span>
+                    </td>
+                    <td className="py-2 px-3 font-bold text-slate-700">
+                      {doc.stockBatch === 'new_dec' ? 'New Dec' : 'Till Dec'}
+                    </td>
+                    <td className="py-2 px-3">
+                      {doc.fileUrl ? (
+                        <a
+                          href={doc.fileUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-bold text-sky-700 underline truncate block max-w-[180px]"
+                        >
+                          {doc.monthLabel || doc.fileName || 'View Report'}
+                        </a>
+                      ) : (
+                        <span className="font-semibold text-slate-600">
+                          {doc.monthLabel || doc.fileName || 'Manual Entry'}
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-2 px-3 text-right font-extrabold text-emerald-700">
+                      {doc.finalAmount !== null && doc.finalAmount !== undefined
+                        ? `₹${Math.round(doc.finalAmount).toLocaleString('en-IN')}`
+                        : '—'}
+                    </td>
+                  </tr>
+                ))}
+                {monthlyReports.length === 0 && (
+                  <tr>
+                    <td colSpan="4" className="py-6 text-center text-slate-400">
+                      Abhi koi monthly report upload nahi hui hai.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
 
@@ -584,123 +737,20 @@ const RevenueSalesDashboard = ({
         </div>
       </div>
 
-      {/* Add New SKU Modal (New Dec Stock) */}
-      {showAddModal && (
+      {/* Upload Purchased Bill Modal */}
+      {showBillModal && (
         <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4">
           <form
-            onSubmit={handleCreateSku}
-            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden"
-          >
-            <div className="bg-emerald-700 text-white px-5 py-3.5 flex items-center justify-between">
-              <h3 className="text-sm font-extrabold uppercase tracking-wider">
-                Add New SKU (New Dec Stock)
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowAddModal(false)}
-                className="text-xs font-bold bg-black/20 px-2.5 py-1 rounded cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-            <div className="p-5 space-y-3.5 text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-black uppercase text-slate-600 mb-1">SKU Code *</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. ER4001GLD"
-                    value={newSkuForm.sku}
-                    onChange={(e) => setNewSkuForm({ ...newSkuForm, sku: e.target.value })}
-                    className="w-full border border-slate-300 rounded-xl px-3 py-2 font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="block font-black uppercase text-slate-600 mb-1">
-                    Barcode (Auto if blank)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Auto 4-digit"
-                    value={newSkuForm.barcode}
-                    onChange={(e) => setNewSkuForm({ ...newSkuForm, barcode: e.target.value })}
-                    className="w-full border border-slate-300 rounded-xl px-3 py-2 font-bold"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block font-black uppercase text-slate-600 mb-1">
-                    Cost Price (₹) *
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    required
-                    placeholder="e.g. 120"
-                    value={newSkuForm.costPrice}
-                    onChange={(e) => setNewSkuForm({ ...newSkuForm, costPrice: e.target.value })}
-                    className="w-full border border-slate-300 rounded-xl px-3 py-2 font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="block font-black uppercase text-slate-600 mb-1">
-                    Web/Off Price (₹) *
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    required
-                    placeholder="e.g. 499"
-                    value={newSkuForm.price}
-                    onChange={(e) => setNewSkuForm({ ...newSkuForm, price: e.target.value })}
-                    className="w-full border border-slate-300 rounded-xl px-3 py-2 font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="block font-black uppercase text-slate-600 mb-1">
-                    Opening Stock *
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    required
-                    placeholder="e.g. 20"
-                    value={newSkuForm.stock}
-                    onChange={(e) => setNewSkuForm({ ...newSkuForm, stock: e.target.value })}
-                    className="w-full border border-slate-300 rounded-xl px-3 py-2 font-bold"
-                  />
-                </div>
-              </div>
-
-              <button
-                type="submit"
-                disabled={saving}
-                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-3 rounded-xl font-black uppercase tracking-wider cursor-pointer"
-              >
-                {saving ? 'Adding...' : 'Add Product to New Dec Stock'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Restock Existing SKU Modal */}
-      {showRestockModal && (
-        <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4">
-          <form
-            onSubmit={handleRestock}
+            onSubmit={handleBillUploadSubmit}
             className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden"
           >
             <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
               <h3 className="text-sm font-extrabold uppercase tracking-wider">
-                Add Stock to Existing SKU
+                Upload Purchased Bill
               </h3>
               <button
                 type="button"
-                onClick={() => setShowRestockModal(false)}
+                onClick={() => setShowBillModal(false)}
                 className="text-xs font-bold bg-slate-800 px-2.5 py-1 rounded cursor-pointer"
               >
                 ✕
@@ -708,150 +758,162 @@ const RevenueSalesDashboard = ({
             </div>
             <div className="p-5 space-y-3.5 text-xs">
               <div>
-                <label className="block font-black uppercase text-slate-600 mb-1">Select SKU *</label>
+                <label className="block font-black uppercase text-slate-600 mb-1">
+                  Stock Batch *
+                </label>
                 <select
-                  required
-                  value={restockForm.productId}
-                  onChange={(e) => setRestockForm({ ...restockForm, productId: e.target.value })}
+                  value={billForm.stockBatch}
+                  onChange={(e) => setBillForm({ ...billForm, stockBatch: e.target.value })}
                   className="w-full border border-slate-300 rounded-xl px-3 py-2.5 font-bold bg-slate-50"
                 >
-                  <option value="">-- Choose SKU --</option>
-                  {products.map((p) => (
-                    <option key={p._id} value={p._id}>
-                      {p.sku} ({p.barcode}) — Stock: {p.stock}
-                    </option>
-                  ))}
+                  <option value="till_dec">Till December Stock</option>
+                  <option value="new_dec">New Dec Stock</option>
                 </select>
               </div>
-
+              <div>
+                <label className="block font-black uppercase text-slate-600 mb-1">
+                  Bill File (PDF / Image / Excel) *
+                </label>
+                <input
+                  type="file"
+                  required
+                  accept=".pdf,.png,.jpg,.jpeg,.webp,.csv,.xlsx,.xls"
+                  onChange={(e) =>
+                    setBillForm({ ...billForm, file: e.target.files?.[0] || null })
+                  }
+                  className="w-full border border-slate-300 rounded-xl px-3 py-2 font-semibold bg-slate-50"
+                />
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-black uppercase text-slate-600 mb-1">
-                    Add Stock Qty *
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    required
-                    placeholder="e.g. 50"
-                    value={restockForm.addQty}
-                    onChange={(e) => setRestockForm({ ...restockForm, addQty: e.target.value })}
-                    className="w-full border border-slate-300 rounded-xl px-3 py-2 font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="block font-black uppercase text-slate-600 mb-1">
-                    Purchase Cost / Pc (₹)
+                    Bill Amount (₹)
                   </label>
                   <input
                     type="number"
                     min="0"
-                    placeholder="e.g. 120"
-                    value={restockForm.costPrice}
-                    onChange={(e) => setRestockForm({ ...restockForm, costPrice: e.target.value })}
+                    placeholder="Optional"
+                    value={billForm.amount}
+                    onChange={(e) => setBillForm({ ...billForm, amount: e.target.value })}
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2 font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-black uppercase text-slate-600 mb-1">
+                    Note
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Supplier / Invoice #"
+                    value={billForm.note}
+                    onChange={(e) => setBillForm({ ...billForm, note: e.target.value })}
                     className="w-full border border-slate-300 rounded-xl px-3 py-2 font-bold"
                   />
                 </div>
               </div>
-
-              <label className="flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={restockForm.moveToNewDec}
-                  onChange={(e) =>
-                    setRestockForm({ ...restockForm, moveToNewDec: e.target.checked })
-                  }
-                />
-                Track this SKU in New Dec Stock (After Dec)
-              </label>
-
               <button
                 type="submit"
-                disabled={saving}
-                className="w-full bg-slate-900 hover:bg-slate-800 text-amber-300 py-3 rounded-xl font-black uppercase tracking-wider cursor-pointer"
+                disabled={uploading}
+                className="w-full bg-slate-900 hover:bg-slate-800 text-amber-300 py-3 rounded-xl font-black uppercase tracking-wider cursor-pointer disabled:opacity-50"
               >
-                {saving ? 'Updating...' : 'Confirm Restock'}
+                {uploading ? 'Uploading...' : 'Save Purchased Bill'}
               </button>
             </div>
           </form>
         </div>
       )}
 
-      {/* Mark Defective Modal */}
-      {showDefectiveModal && (
+      {/* Upload Monthly Marketplace Report Modal */}
+      {reportMarketplace && (
         <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4">
           <form
-            onSubmit={handleDefectiveSubmit}
+            onSubmit={handleReportUploadSubmit}
             className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden"
           >
-            <div className="bg-orange-600 text-white px-5 py-3.5 flex items-center justify-between">
+            <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
               <h3 className="text-sm font-extrabold uppercase tracking-wider">
-                Mark Product as Defective
+                Upload {reportMarketplace} Monthly Report
               </h3>
               <button
                 type="button"
-                onClick={() => setShowDefectiveModal(false)}
-                className="text-xs font-bold bg-black/20 px-2.5 py-1 rounded cursor-pointer"
+                onClick={() => setReportMarketplace('')}
+                className="text-xs font-bold bg-slate-800 px-2.5 py-1 rounded cursor-pointer"
               >
                 ✕
               </button>
             </div>
             <div className="p-5 space-y-3.5 text-xs">
-              <div>
-                <label className="block font-black uppercase text-slate-600 mb-1">Select SKU *</label>
-                <select
-                  required
-                  value={defectiveForm.productId}
-                  onChange={(e) =>
-                    setDefectiveForm({ ...defectiveForm, productId: e.target.value })
-                  }
-                  className="w-full border border-slate-300 rounded-xl px-3 py-2.5 font-bold bg-slate-50"
-                >
-                  <option value="">-- Choose SKU --</option>
-                  {products.map((p) => (
-                    <option key={p._id} value={p._id}>
-                      {p.sku} ({p.barcode}) — Stock: {p.stock}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-black uppercase text-slate-600 mb-1">
-                    Defective Qty *
+                    Stock Batch *
                   </label>
-                  <input
-                    type="number"
-                    min="1"
-                    required
-                    value={defectiveForm.qty}
-                    onChange={(e) => setDefectiveForm({ ...defectiveForm, qty: e.target.value })}
-                    className="w-full border border-slate-300 rounded-xl px-3 py-2 font-bold"
-                  />
+                  <select
+                    value={reportForm.stockBatch}
+                    onChange={(e) => setReportForm({ ...reportForm, stockBatch: e.target.value })}
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2.5 font-bold bg-slate-50"
+                  >
+                    <option value="till_dec">Till December Stock</option>
+                    <option value="new_dec">New Dec Stock</option>
+                  </select>
                 </div>
                 <div>
                   <label className="block font-black uppercase text-slate-600 mb-1">
-                    Reason (Optional)
+                    Month (e.g. Dec 2026)
                   </label>
                   <input
                     type="text"
-                    placeholder="e.g. Broken stone / Tarnished"
-                    value={defectiveForm.reason}
-                    onChange={(e) =>
-                      setDefectiveForm({ ...defectiveForm, reason: e.target.value })
-                    }
+                    placeholder="Dec 2026"
+                    value={reportForm.monthLabel}
+                    onChange={(e) => setReportForm({ ...reportForm, monthLabel: e.target.value })}
                     className="w-full border border-slate-300 rounded-xl px-3 py-2 font-bold"
                   />
                 </div>
               </div>
-
+              <div>
+                <label className="block font-black uppercase text-slate-600 mb-1">
+                  Report File (CSV / Excel / PDF)
+                </label>
+                <input
+                  type="file"
+                  accept=".csv,.xlsx,.xls,.pdf,.png,.jpg,.jpeg,.webp"
+                  onChange={(e) =>
+                    setReportForm({ ...reportForm, file: e.target.files?.[0] || null })
+                  }
+                  className="w-full border border-slate-300 rounded-xl px-3 py-2 font-semibold bg-slate-50"
+                />
+              </div>
+              <div>
+                <label className="block font-black uppercase text-slate-600 mb-1">
+                  Final Realized / Payout Amount (₹)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  placeholder="Optional — overrides card revenue"
+                  value={reportForm.finalAmount}
+                  onChange={(e) => setReportForm({ ...reportForm, finalAmount: e.target.value })}
+                  className="w-full border border-slate-300 rounded-xl px-3 py-2 font-bold"
+                />
+              </div>
+              <div>
+                <label className="block font-black uppercase text-slate-600 mb-1">
+                  Note (Optional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g. After commission & returns"
+                  value={reportForm.note}
+                  onChange={(e) => setReportForm({ ...reportForm, note: e.target.value })}
+                  className="w-full border border-slate-300 rounded-xl px-3 py-2 font-bold"
+                />
+              </div>
               <button
                 type="submit"
-                disabled={saving}
-                className="w-full bg-orange-600 hover:bg-orange-700 text-white py-3 rounded-xl font-black uppercase tracking-wider cursor-pointer"
+                disabled={uploading}
+                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-3 rounded-xl font-black uppercase tracking-wider cursor-pointer disabled:opacity-50"
               >
-                {saving ? 'Updating...' : 'Confirm Mark Defective'}
+                {uploading ? 'Uploading...' : `Save ${reportMarketplace} Report`}
               </button>
             </div>
           </form>

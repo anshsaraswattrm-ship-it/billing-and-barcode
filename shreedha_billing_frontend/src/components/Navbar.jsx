@@ -5,23 +5,13 @@ const Navbar = ({ activeTab, onTabChange, headerStats, panelUser, onLogout }) =>
 
   const role = panelUser?.channel;
 
-  const visibleTabs =
-    role === 'Admin'
-      ? [{ id: 'revenue', label: '1. Revenue & Sales' }]
-      : role === 'Ecom'
-        ? [
-            { id: 'billing', label: '1. Billing & Sale' },
-            { id: 'products', label: '2. Print Barcode' },
-            { id: 'stock', label: '3. Stock Manager' },
-            { id: 'returns', label: '4. Return' }
-          ]
-        : [
-            { id: 'billing', label: '1. Billing & Sale' },
-            { id: 'products', label: '2. Print Barcode' },
-            { id: 'stock', label: '3. Stock Manager' },
-            { id: 'returns', label: '4. Return' },
-            { id: 'revenue', label: '5. Revenue & Sales' }
-          ];
+  const visibleTabs = [
+    { id: 'billing', label: '1. Billing & Sale' },
+    { id: 'products', label: '2. Print Barcode' },
+    { id: 'stock', label: '3. Stock Manager' },
+    { id: 'returns', label: '4. Return' },
+    { id: 'revenue', label: '5. Revenue & Sales' }
+  ];
 
   return (
     <header className="bg-slate-950 text-white border-b border-slate-800 sticky top-0 z-30 shadow-sm">

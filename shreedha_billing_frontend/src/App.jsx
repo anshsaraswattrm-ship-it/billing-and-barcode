@@ -17,9 +17,13 @@ const SALE_CHANNELS = [
   'Website',
   'Amazon',
   'Flipkart',
+  'Ajio',
+  'Etsy',
   'Myntra',
   'Gifts / Influencer'
 ];
+
+const MARKETPLACES = ['Amazon', 'Flipkart', 'Ajio', 'Etsy', 'Myntra'];
 
 function App() {
   const scannerRef = useRef(null);
@@ -76,23 +80,13 @@ function App() {
   const [nowClock, setNowClock] = useState(() => new Date());
 
   const role = panelUser?.channel;
-  const isAdminOnly = role === 'Admin';
-  const canViewRevenue = role === 'Admin' || role === 'IT';
-  const canUseOps = role === 'IT' || role === 'Ecom';
+  const canViewRevenue = role === 'Admin' || role === 'IT' || role === 'Ecom';
+  const canUseOps = role === 'IT' || role === 'Ecom' || role === 'Admin';
 
   useEffect(() => {
     const timer = setInterval(() => setNowClock(new Date()), 1000);
     return () => clearInterval(timer);
   }, []);
-
-  useEffect(() => {
-    if (!panelUser) return;
-    if (isAdminOnly && activeTab !== 'revenue') {
-      setActiveTab('revenue');
-    } else if (!canViewRevenue && activeTab === 'revenue') {
-      setActiveTab('billing');
-    }
-  }, [panelUser, isAdminOnly, canViewRevenue, activeTab]);
 
   const handleLoginSuccess = (user) => {
     localStorage.setItem('shreedha_panel_user', JSON.stringify(user));
@@ -109,8 +103,6 @@ function App() {
   };
 
   const handleTabChange = (tabId) => {
-    if (isAdminOnly && tabId !== 'revenue') return;
-    if (!canViewRevenue && tabId === 'revenue') return;
     setActiveTab(tabId);
   };
 
@@ -170,6 +162,32 @@ function App() {
     await Promise.all([loadProducts(), loadAnalytics(selectedBatch)]);
   };
 
+  const handleUpdateProductImage = async (product, file) => {
+    const fd = new FormData();
+    fd.append('image', file);
+    fd.append('sku', product.sku || '');
+    fd.append('barcode', String(product.barcode || ''));
+
+    const res = await fetch(`${API}/product/${product._id}/image`, {
+      method: 'PATCH',
+      body: fd
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.message || 'Failed to upload image');
+    }
+
+    const nextUrl = data?.imageUrl || data?.product?.imageUrl || '';
+    if (nextUrl) {
+      setProducts((prev) =>
+        prev.map((item) =>
+          item._id === product._id ? { ...item, imageUrl: nextUrl } : item
+        )
+      );
+    }
+    return data;
+  };
+
   const handleRestockProduct = async (payload) => {
     const res = await fetch(`${API}/product/restock`, {
       method: 'POST',
@@ -190,6 +208,51 @@ function App() {
     const data = await res.json();
     if (!res.ok) return alert(data.message || 'Failed to mark defective');
     await Promise.all([loadProducts(), loadAnalytics(selectedBatch)]);
+  };
+
+  const handleUploadPurchasedBill = async ({ file, stockBatch, amount, note }) => {
+    const fd = new FormData();
+    if (file) fd.append('file', file);
+    fd.append('stockBatch', stockBatch);
+    if (amount !== undefined && amount !== '') fd.append('amount', amount);
+    if (note) fd.append('note', note);
+    fd.append('uploadedBy', panelUser?.username || panelUser?.channel || '');
+
+    const res = await fetch(`${API}/uploads/purchased-bill`, {
+      method: 'POST',
+      body: fd
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.message || 'Purchased bill upload failed');
+    await loadAnalytics(selectedBatch);
+    return data;
+  };
+
+  const handleUploadMonthlyReport = async ({
+    file,
+    stockBatch,
+    marketplace,
+    monthLabel,
+    finalAmount,
+    note
+  }) => {
+    const fd = new FormData();
+    if (file) fd.append('file', file);
+    fd.append('stockBatch', stockBatch);
+    fd.append('marketplace', marketplace);
+    if (monthLabel) fd.append('monthLabel', monthLabel);
+    if (finalAmount !== undefined && finalAmount !== '') fd.append('finalAmount', finalAmount);
+    if (note) fd.append('note', note);
+    fd.append('uploadedBy', panelUser?.username || panelUser?.channel || '');
+
+    const res = await fetch(`${API}/uploads/monthly-report`, {
+      method: 'POST',
+      body: fd
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.message || 'Monthly report upload failed');
+    await loadAnalytics(selectedBatch);
+    return data;
   };
 
   const handleReturnPhotoshoot = async (transactionId) => {
@@ -290,7 +353,7 @@ function App() {
   const isOfflineMode = selectedSaleChannel === 'Offline Store';
   const isGiftMode = selectedSaleChannel === 'Gifts / Influencer';
   const isPhotoshootSelected = isGiftMode && giftType === 'Photoshoot';
-  const isMarketplaceMode = ['Amazon', 'Flipkart', 'Myntra'].includes(selectedSaleChannel);
+  const isMarketplaceMode = MARKETPLACES.includes(selectedSaleChannel);
 
   const photoshootLogs = analytics?.photoshootLogs || [];
   const giftLogs = analytics?.giftLogs || [];
@@ -322,7 +385,7 @@ function App() {
             sku: item.sku,
             barcode: item.barcode,
             basePrice: item.price,
-            price: isGiftMode ? 0 : isMarketplaceMode ? '' : item.price,
+            price: isGiftMode ? 0 : item.price,
             stock: item.stock,
             qty: 1
           }
@@ -330,7 +393,7 @@ function App() {
       });
 
       setScanMsg(
-        `SCANNED (${selectedSaleChannel}): ${item.sku} | ${item.barcode} | Base ₹${item.price}`
+        `SCANNED (${selectedSaleChannel}): ${item.sku} | ${item.barcode} | Website Price ₹${item.price}`
       );
       setBarcode('');
     } catch {
@@ -378,13 +441,6 @@ function App() {
     e.preventDefault();
     if (cart.length === 0) return alert('Scan at least 1 item');
 
-    if (isMarketplaceMode) {
-      const missingPrice = cart.some((c) => c.price === '' || c.price === undefined);
-      if (missingPrice) {
-        return alert(`Please enter Actual Sale Price for all ${selectedSaleChannel} items`);
-      }
-    }
-
     if (isGiftMode && !giftRecipientName.trim()) {
       return alert(`Please enter ${giftType} Recipient / Studio Name`);
     }
@@ -428,7 +484,10 @@ function App() {
             channel: selectedSaleChannel,
             recipientName: isGiftMode ? giftRecipientName.trim() : '',
             giftType: isGiftMode ? giftType : '',
-            items: cart.map((c) => ({ ...c, price: isGiftMode ? 0 : Number(c.price) || 0 }))
+            items: cart.map((c) => ({
+              ...c,
+              price: isGiftMode ? 0 : c.price === '' ? Number(c.basePrice) || 0 : Number(c.price) || 0
+            }))
           })
         });
         const data = await res.json();
@@ -480,18 +539,17 @@ function App() {
             onAddProduct={handleAddProduct}
             onRestockProduct={handleRestockProduct}
             onMarkDefective={handleMarkDefective}
+            onUpdateProductImage={handleUpdateProductImage}
           />
         ) : canViewRevenue && activeTab === 'revenue' ? (
           <RevenueSalesDashboard
             analytics={analytics}
             loading={loadingAnalytics}
-            products={products}
             selectedBatch={selectedBatch}
             onBatchChange={handleBatchChange}
-            onGoToReturns={() => setActiveTab(canUseOps ? 'returns' : 'revenue')}
-            onAddProduct={handleAddProduct}
-            onRestockProduct={handleRestockProduct}
-            onMarkDefective={handleMarkDefective}
+            onGoToReturns={() => setActiveTab('returns')}
+            onUploadPurchasedBill={handleUploadPurchasedBill}
+            onUploadMonthlyReport={handleUploadMonthlyReport}
           />
         ) : canUseOps && activeTab === 'returns' ? (
           <SalesReturnDashboard
@@ -586,7 +644,7 @@ function App() {
                       : isGiftMode
                         ? 'Free Dispatch (₹0) • Auto ₹45/pc Packaging'
                         : isMarketplaceMode
-                          ? 'Enter Actual Channel Sale Price • Auto ₹45/pc Packaging'
+                          ? 'Auto Website Price (Editable) • Auto ₹45/pc Packaging'
                           : 'Qty & Rate Editable • Auto ₹45/pc Packaging'}
                   </span>
                 </div>
@@ -601,7 +659,7 @@ function App() {
                         <th className="py-2.5 px-3 text-center">Avail</th>
                         <th className="py-2.5 px-3 text-center">Qty</th>
                         <th className="py-2.5 px-3 text-right">
-                          {isMarketplaceMode ? 'Actual Price (₹)' : 'Rate (₹)'}
+                          {isMarketplaceMode ? 'Website Price (₹)' : 'Rate (₹)'}
                         </th>
                         <th className="py-2.5 px-3 text-right">Amount (₹)</th>
                         <th className="py-2.5 px-3 text-center w-12">Del</th>
@@ -653,7 +711,7 @@ function App() {
                                 step="0.01"
                                 required
                                 disabled={isGiftMode}
-                                placeholder={isMarketplaceMode ? 'Actual ₹' : '0'}
+                                placeholder="0"
                                 value={isGiftMode ? 0 : c.price}
                                 onChange={(e) =>
                                   updateCartField(c.productId, 'price', e.target.value)
@@ -739,7 +797,7 @@ function App() {
 
                   <div className="p-4 flex-1 flex flex-col justify-between gap-4 text-[13px]">
                     <div className="space-y-3.5">
-                      {/* Channel Switcher (Ecom & IT) */}
+                      {/* Channel Switcher */}
                       <div>
                         <label className="block text-[11px] font-black uppercase text-slate-600 mb-1.5">
                           Select Sale Channel
@@ -875,12 +933,12 @@ function App() {
                         <div className="bg-sky-50 border border-sky-200 rounded-xl p-3.5 text-xs text-sky-900 space-y-1">
                           <div className="font-extrabold">
                             {isMarketplaceMode
-                              ? `${selectedSaleChannel} Actual Price Mode`
+                              ? `${selectedSaleChannel} Auto Website Price Mode`
                               : 'Website Auto-Sync Mode'}
                           </div>
                           <p className="text-sky-800">
                             {isMarketplaceMode
-                              ? `Scan karke left table mein ${selectedSaleChannel} ka actual selling price enter karein — wahi exact amount database aur dashboard mein save hoga.`
+                              ? `Scan karte hi website/barcode price auto-fill hoga. Actual payout baad mein Revenue & Sales tab mein monthly report upload karke override kar sakte ho.`
                               : 'Scan kiye hue items seedha Website ki sale mein save honge, stock deduct hoga, aur ₹45/pc packaging charge dashboard mein judega.'}
                           </p>
                         </div>
