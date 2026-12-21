@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import JsBarcode from 'jsbarcode';
 
 const BRAND_NAME = 'SHREEDHA';
+const WEBSITE_TEXT = 'www.shreedha.co';
 
 const escapeHtml = (str) =>
   String(str ?? '')
@@ -10,6 +11,11 @@ const escapeHtml = (str) =>
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+
+const formatCodedPrice = (price) => {
+  const num = Math.max(0, Math.round(Number(price) || 0));
+  return `27${num}00`;
+};
 
 const BarcodePreviewCard = ({ product }) => {
   const svgRef = useRef(null);
@@ -32,7 +38,7 @@ const BarcodePreviewCard = ({ product }) => {
     }
   }, [product?.barcode]);
 
-  const priceText = `₹${Number(product?.price || 0).toLocaleString('en-IN')}`;
+  const codedPrice = formatCodedPrice(product?.price);
 
   return (
     <div className="border border-stone-200 rounded-xl p-2.5 bg-white flex flex-col justify-between shadow-2xs">
@@ -53,9 +59,13 @@ const BarcodePreviewCard = ({ product }) => {
         >
           {product?.sku}
         </span>
-        <span className="text-[11px] font-black text-stone-950 shrink-0 text-right">
-          {priceText}
+        <span className="text-[10.5px] font-black font-mono text-stone-950 shrink-0 text-right">
+          {codedPrice}
         </span>
+      </div>
+
+      <div className="text-center text-[8.5px] font-semibold text-stone-500 tracking-tight truncate mt-0.5">
+        {WEBSITE_TEXT}
       </div>
     </div>
   );
@@ -100,14 +110,13 @@ const AddProductDashboard = ({ products = [], onGoToBilling }) => {
   }, [filteredProducts]);
 
   const catalogStats = useMemo(() => {
-    const totalStock = filteredProducts.reduce((sum, p) => sum + (Number(p.stock) || 0), 0);
     const totalSold = filteredProducts.reduce((sum, p) => sum + (Number(p.offlineSold) || 0), 0);
     return {
       skuCount: filteredProducts.length,
-      totalStock,
+      totalLabels: masterLabelItems.length,
       totalSold
     };
-  }, [filteredProducts]);
+  }, [filteredProducts, masterLabelItems.length]);
 
   const openPrintWindow = (title, items) => {
     if (!items.length) {
@@ -121,15 +130,16 @@ const AddProductDashboard = ({ products = [], onGoToBilling }) => {
 
     const stickersHtml = items
       .map((prod, i) => {
-        const priceText = `₹${Number(prod.price || 0).toLocaleString('en-IN')}`;
+        const codedPrice = formatCodedPrice(prod.price);
         return `
           <div class="label">
             <div class="brand">${BRAND_NAME}</div>
             <svg id="bc-${i}"></svg>
             <div class="meta">
               <span class="sku">${escapeHtml(prod.sku)}</span>
-              <span class="price">${escapeHtml(priceText)}</span>
+              <span class="price">${escapeHtml(codedPrice)}</span>
             </div>
+            <div class="website">${WEBSITE_TEXT}</div>
           </div>
         `;
       })
@@ -162,7 +172,7 @@ const AddProductDashboard = ({ products = [], onGoToBilling }) => {
             }
             .label {
               width: 32mm;
-              padding: 1.4mm 1.5mm;
+              padding: 1.2mm 1.5mm;
               border: 1px dashed #bbb;
               display: flex;
               flex-direction: column;
@@ -180,7 +190,7 @@ const AddProductDashboard = ({ products = [], onGoToBilling }) => {
               letter-spacing: 1.2px;
               text-transform: uppercase;
               line-height: 1.1;
-              margin-bottom: 0.5mm;
+              margin-bottom: 0.4mm;
             }
             svg {
               width: 100% !important;
@@ -195,8 +205,8 @@ const AddProductDashboard = ({ products = [], onGoToBilling }) => {
               align-items: baseline;
               justify-content: space-between;
               gap: 1mm;
-              margin-top: 0.6mm;
-              padding-top: 0.5mm;
+              margin-top: 0.5mm;
+              padding-top: 0.4mm;
               border-top: 0.5px dashed #aaa;
             }
             .sku {
@@ -207,15 +217,24 @@ const AddProductDashboard = ({ products = [], onGoToBilling }) => {
               white-space: nowrap;
               overflow: hidden;
               text-overflow: ellipsis;
-              max-width: 19mm;
+              max-width: 17mm;
             }
             .price {
-              font-size: 7px;
+              font-size: 6.5px;
               font-weight: 800;
               color: #000;
               text-align: right;
               white-space: nowrap;
               flex-shrink: 0;
+            }
+            .website {
+              width: 100%;
+              text-align: center;
+              font-size: 5px;
+              font-weight: 600;
+              color: #555;
+              line-height: 1.1;
+              margin-top: 0.3mm;
             }
             @media print {
               body {
@@ -240,7 +259,7 @@ const AddProductDashboard = ({ products = [], onGoToBilling }) => {
                   JsBarcode("#bc-" + i, codes[i], {
                     format: "CODE128",
                     width: 1.25,
-                    height: 22,
+                    height: 20,
                     displayValue: true,
                     fontSize: 7.5,
                     textMargin: 0,
@@ -355,7 +374,7 @@ const AddProductDashboard = ({ products = [], onGoToBilling }) => {
             <span className="text-stone-500 font-bold uppercase text-[10px] tracking-wider">
               Total Labels (Stock &gt; 0)
             </span>
-            <span className="text-base font-extrabold text-sky-800">{masterLabelItems.length}</span>
+            <span className="text-base font-extrabold text-sky-800">{catalogStats.totalLabels}</span>
           </div>
 
           <div className="bg-stone-50 border border-stone-200/80 rounded-xl px-4 py-3 flex items-center justify-between">
@@ -452,7 +471,7 @@ const AddProductDashboard = ({ products = [], onGoToBilling }) => {
                 </h3>
                 <p className="text-xs text-stone-500">
                   Barcode: {printProduct.barcode} • Stock: {printProduct.stock} • Price: ₹
-                  {Number(printProduct.price || 0).toLocaleString('en-IN')}
+                  {Number(printProduct.price || 0).toLocaleString('en-IN')} (Tag: {formatCodedPrice(printProduct.price)})
                 </p>
               </div>
               <button
