@@ -53,19 +53,12 @@ const BarcodePreviewCard = ({ product }) => {
       </div>
 
       <div className="flex items-baseline justify-between gap-2 pt-1 mt-0.5 border-t border-dashed border-stone-200 w-full">
-        <span
-          className="text-[9.5px] font-extrabold text-stone-700 truncate text-left"
-          title={product?.sku}
-        >
-          {product?.sku}
+        <span className="text-[9.5px] font-semibold text-stone-600 truncate text-left">
+          {WEBSITE_TEXT}
         </span>
         <span className="text-[10.5px] font-black font-mono text-stone-950 shrink-0 text-right">
           {codedPrice}
         </span>
-      </div>
-
-      <div className="text-center text-[8.5px] font-semibold text-stone-500 tracking-tight truncate mt-0.5">
-        {WEBSITE_TEXT}
       </div>
     </div>
   );
@@ -136,10 +129,9 @@ const AddProductDashboard = ({ products = [], onGoToBilling }) => {
             <div class="brand">${BRAND_NAME}</div>
             <svg id="bc-${i}"></svg>
             <div class="meta">
-              <span class="sku">${escapeHtml(prod.sku)}</span>
+              <span class="website">${WEBSITE_TEXT}</span>
               <span class="price">${escapeHtml(codedPrice)}</span>
             </div>
-            <div class="website">${WEBSITE_TEXT}</div>
           </div>
         `;
       })
@@ -209,15 +201,15 @@ const AddProductDashboard = ({ products = [], onGoToBilling }) => {
               padding-top: 0.4mm;
               border-top: 0.5px dashed #aaa;
             }
-            .sku {
+            .website {
               font-size: 5.5px;
-              font-weight: 700;
-              color: #222;
+              font-weight: 600;
+              color: #333;
               text-align: left;
               white-space: nowrap;
               overflow: hidden;
               text-overflow: ellipsis;
-              max-width: 17mm;
+              max-width: 18mm;
             }
             .price {
               font-size: 6.5px;
@@ -226,15 +218,6 @@ const AddProductDashboard = ({ products = [], onGoToBilling }) => {
               text-align: right;
               white-space: nowrap;
               flex-shrink: 0;
-            }
-            .website {
-              width: 100%;
-              text-align: center;
-              font-size: 5px;
-              font-weight: 600;
-              color: #555;
-              line-height: 1.1;
-              margin-top: 0.3mm;
             }
             @media print {
               body {
@@ -282,7 +265,7 @@ const AddProductDashboard = ({ products = [], onGoToBilling }) => {
   const handleDirectPrint = () => {
     if (!printProduct) return;
     const singleList = Array.from({ length: stickerCount }, () => printProduct);
-    openPrintWindow(`Barcodes - ${printProduct.sku}`, singleList);
+    openPrintWindow(`Barcodes - ${printProduct.barcode}`, singleList);
   };
 
   const handleMasterPrint = () => {
@@ -471,7 +454,8 @@ const AddProductDashboard = ({ products = [], onGoToBilling }) => {
                 </h3>
                 <p className="text-xs text-stone-500">
                   Barcode: {printProduct.barcode} • Stock: {printProduct.stock} • Price: ₹
-                  {Number(printProduct.price || 0).toLocaleString('en-IN')} (Tag: {formatCodedPrice(printProduct.price)})
+                  {Number(printProduct.price || 0).toLocaleString('en-IN')} (Tag:{' '}
+                  {formatCodedPrice(printProduct.price)})
                 </p>
               </div>
               <button
