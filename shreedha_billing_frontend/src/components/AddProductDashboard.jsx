@@ -50,10 +50,10 @@ const BarcodePreviewCard = ({ product }) => {
       </div>
 
       <div className="flex items-baseline justify-between gap-2 mt-1 mb-0.5 w-full">
-        <span className="text-[9.5px] font-semibold text-stone-600 truncate text-left">
+        <span className="text-[10px] font-bold text-stone-900 truncate text-left">
           {WEBSITE_TEXT}
         </span>
-        <span className="text-[10.5px] font-black font-mono text-stone-950 shrink-0 text-right">
+        <span className="text-[10px] font-bold text-stone-900 shrink-0 text-right">
           {codedPrice}
         </span>
       </div>
@@ -194,22 +194,22 @@ const AddProductDashboard = ({ products = [], onGoToBilling }) => {
               gap: 1mm;
               margin-bottom: 0.5mm;
             }
-            .website {
-              font-size: 5.5px;
-              font-weight: 600;
-              color: #333;
-              text-align: left;
+            .website,
+            .price {
+              font-size: 6px;
+              font-weight: 700;
+              color: #111;
+              line-height: 1.1;
               white-space: nowrap;
+            }
+            .website {
+              text-align: left;
               overflow: hidden;
               text-overflow: ellipsis;
               max-width: 18mm;
             }
             .price {
-              font-size: 6.5px;
-              font-weight: 800;
-              color: #000;
               text-align: right;
-              white-space: nowrap;
               flex-shrink: 0;
             }
             svg {
