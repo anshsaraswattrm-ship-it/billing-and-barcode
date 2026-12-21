@@ -4,6 +4,7 @@ import JsBarcode from 'jsbarcode';
 const BRAND_NAME = 'SHREEDHA';
 const WEBSITE_TEXT = 'www.shreedha.co';
 const EXCLUDED_MASTER_BARCODES = new Set(['1001']);
+const LABELS_PER_SHEET = 21; // 3 cols x 7 rows on 4in x 6in
 
 const escapeHtml = (str) =>
   String(str ?? '')
@@ -16,6 +17,14 @@ const escapeHtml = (str) =>
 const formatCodedPrice = (price) => {
   const num = Math.max(0, Math.round(Number(price) || 0));
   return `27${num}00`;
+};
+
+const chunkItems = (arr, size) => {
+  const chunks = [];
+  for (let i = 0; i < arr.length; i += size) {
+    chunks.push(arr.slice(i, i + size));
+  }
+  return chunks;
 };
 
 const BarcodePreviewCard = ({ product }) => {
@@ -123,19 +132,28 @@ const AddProductDashboard = ({ products = [], onGoToBilling }) => {
       return alert('Pop-up blocked! Browser mein pop-ups allow karke dobara try karo.');
     }
 
-    const stickersHtml = items
-      .map((prod, i) => {
-        const codedPrice = formatCodedPrice(prod.price);
-        return `
-          <div class="label">
-            <div class="brand">${BRAND_NAME}</div>
-            <div class="meta">
-              <span class="website">${WEBSITE_TEXT}</span>
-              <span class="price">${escapeHtml(codedPrice)}</span>
-            </div>
-            <svg id="bc-${i}"></svg>
-          </div>
-        `;
+    const sheets = chunkItems(items, LABELS_PER_SHEET);
+    let globalIndex = 0;
+
+    const sheetsHtml = sheets
+      .map((sheetItems) => {
+        const labelsHtml = sheetItems
+          .map((prod) => {
+            const idx = globalIndex++;
+            const codedPrice = formatCodedPrice(prod.price);
+            return `
+              <div class="label">
+                <div class="brand">${BRAND_NAME}</div>
+                <div class="meta">
+                  <span class="website">${WEBSITE_TEXT}</span>
+                  <span class="price">${escapeHtml(codedPrice)}</span>
+                </div>
+                <svg id="bc-${idx}"></svg>
+              </div>
+            `;
+          })
+          .join('');
+        return `<div class="sheet">${labelsHtml}</div>`;
       })
       .join('');
 
@@ -150,28 +168,41 @@ const AddProductDashboard = ({ products = [], onGoToBilling }) => {
             * { box-sizing: border-box; margin: 0; padding: 0; }
             @page {
               size: 4in 6in;
-              margin: 2mm;
+              margin: 0;
             }
-            body {
-              width: 96mm;
-              margin: 0 auto;
+            html, body {
+              width: 4in;
+              margin: 0;
+              padding: 0;
               background: #fff;
               font-family: Arial, sans-serif;
-              padding: 1.5mm 0;
+            }
+            .sheet {
+              width: 4in;
+              height: 6in;
+              padding: 3mm 2.8mm;
               display: flex;
               flex-wrap: wrap;
-              justify-content: flex-start;
-              align-content: flex-start;
+              justify-content: center;
+              align-content: center;
               gap: 0;
+              break-after: page;
+              page-break-after: always;
+              overflow: hidden;
+            }
+            .sheet:last-child {
+              break-after: auto;
+              page-break-after: auto;
             }
             .label {
               width: 32mm;
+              height: 20.6mm;
               padding: 1.2mm 1.5mm;
               border: 1px dashed #bbb;
               display: flex;
               flex-direction: column;
               align-items: center;
-              justify-content: space-between;
+              justify-content: center;
               break-inside: avoid;
               page-break-inside: avoid;
             }
@@ -220,9 +251,8 @@ const AddProductDashboard = ({ products = [], onGoToBilling }) => {
               margin: 0 auto;
             }
             @media print {
-              body {
-                width: 96mm;
-                margin: 0 auto;
+              html, body {
+                width: 4in;
               }
               .label {
                 border: none;
@@ -231,7 +261,7 @@ const AddProductDashboard = ({ products = [], onGoToBilling }) => {
           </style>
         </head>
         <body>
-          ${stickersHtml}
+          ${sheetsHtml}
           <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
           <script>
             window.onload = function () {
