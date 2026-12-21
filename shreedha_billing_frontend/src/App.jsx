@@ -49,6 +49,7 @@ function App() {
 
   const [selectedSaleChannel, setSelectedSaleChannel] = useState('Offline Store');
   const [selectedBatch, setSelectedBatch] = useState('all');
+  const [billingMonth, setBillingMonth] = useState('2026-12');
 
   const [products, setProducts] = useState([]);
   const [totalOfflineUnitsSold, setTotalOfflineUnitsSold] = useState(0);
@@ -120,11 +121,14 @@ function App() {
     }
   };
 
-  const loadAnalytics = async (batchOverride) => {
+  const loadAnalytics = async (batchOverride, monthOverride) => {
     const activeBatch = batchOverride || selectedBatch;
+    const activeMonth = monthOverride || billingMonth;
     setLoadingAnalytics(true);
     try {
-      const res = await fetch(`${API}/analytics?batch=${encodeURIComponent(activeBatch)}`);
+      const res = await fetch(
+        `${API}/analytics?batch=${encodeURIComponent(activeBatch)}&month=${encodeURIComponent(activeMonth)}`
+      );
       const data = await res.json();
       if (res.ok) {
         setAnalytics(data);
@@ -138,7 +142,12 @@ function App() {
 
   const handleBatchChange = (batchId) => {
     setSelectedBatch(batchId);
-    loadAnalytics(batchId);
+    loadAnalytics(batchId, billingMonth);
+  };
+
+  const handleMonthChange = (monthKey) => {
+    setBillingMonth(monthKey);
+    loadAnalytics(selectedBatch, monthKey);
   };
 
   const handleAddProduct = async (payload) => {
@@ -159,7 +168,7 @@ function App() {
     });
     const data = await res.json();
     if (!res.ok) return alert(data.message || 'Failed to add product');
-    await Promise.all([loadProducts(), loadAnalytics(selectedBatch)]);
+    await Promise.all([loadProducts(), loadAnalytics(selectedBatch, billingMonth)]);
   };
 
   const handleUpdateProductImage = async (product, file) => {
@@ -196,7 +205,7 @@ function App() {
     });
     const data = await res.json();
     if (!res.ok) return alert(data.message || 'Failed to restock');
-    await Promise.all([loadProducts(), loadAnalytics(selectedBatch)]);
+    await Promise.all([loadProducts(), loadAnalytics(selectedBatch, billingMonth)]);
   };
 
   const handleMarkDefective = async (payload) => {
@@ -207,7 +216,7 @@ function App() {
     });
     const data = await res.json();
     if (!res.ok) return alert(data.message || 'Failed to mark defective');
-    await Promise.all([loadProducts(), loadAnalytics(selectedBatch)]);
+    await Promise.all([loadProducts(), loadAnalytics(selectedBatch, billingMonth)]);
   };
 
   const handleUploadPurchasedBill = async ({ file, stockBatch, amount, note }) => {
@@ -223,35 +232,23 @@ function App() {
       body: fd
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.message || 'Purchased bill upload failed');
-    await loadAnalytics(selectedBatch);
+    if (!res.ok) throw new Error(data.message || 'Purchased bill save failed');
+    await loadAnalytics(selectedBatch, billingMonth);
     return data;
   };
 
-  const handleUploadMonthlyReport = async ({
-    file,
-    stockBatch,
-    marketplace,
-    monthLabel,
-    finalAmount,
-    note
-  }) => {
-    const fd = new FormData();
-    if (file) fd.append('file', file);
-    fd.append('stockBatch', stockBatch);
-    fd.append('marketplace', marketplace);
-    if (monthLabel) fd.append('monthLabel', monthLabel);
-    if (finalAmount !== undefined && finalAmount !== '') fd.append('finalAmount', finalAmount);
-    if (note) fd.append('note', note);
-    fd.append('uploadedBy', panelUser?.username || panelUser?.channel || '');
-
-    const res = await fetch(`${API}/uploads/monthly-report`, {
+  const handleSaveChannelSettlement = async (payload) => {
+    const res = await fetch(`${API}/settlement`, {
       method: 'POST',
-      body: fd
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...payload,
+        updatedBy: panelUser?.username || panelUser?.channel || ''
+      })
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.message || 'Monthly report upload failed');
-    await loadAnalytics(selectedBatch);
+    if (!res.ok) throw new Error(data.message || 'Failed to save actuals');
+    await loadAnalytics(selectedBatch, billingMonth);
     return data;
   };
 
@@ -269,7 +266,7 @@ function App() {
         return;
       }
       setBillSentBanner(data.message || 'Photoshoot item wapas stock mein add ho gaya');
-      await Promise.all([loadProducts(), loadAnalytics(selectedBatch)]);
+      await Promise.all([loadProducts(), loadAnalytics(selectedBatch, billingMonth)]);
     } catch {
       alert('Backend server not reachable');
     } finally {
@@ -289,7 +286,7 @@ function App() {
         alert(data.message || 'Transaction failed');
         return;
       }
-      await Promise.all([loadProducts(), loadAnalytics(selectedBatch)]);
+      await Promise.all([loadProducts(), loadAnalytics(selectedBatch, billingMonth)]);
     } catch {
       alert('Backend server not reachable');
     }
@@ -314,7 +311,7 @@ function App() {
   useEffect(() => {
     if (panelUser) {
       loadProducts();
-      loadAnalytics(selectedBatch);
+      loadAnalytics(selectedBatch, billingMonth);
     }
   }, [panelUser]);
 
@@ -323,7 +320,7 @@ function App() {
     if (activeTab === 'billing') {
       scannerRef.current?.focus();
     } else if (activeTab === 'revenue' || activeTab === 'returns') {
-      loadAnalytics(selectedBatch);
+      loadAnalytics(selectedBatch, billingMonth);
     }
   }, [activeTab, panelUser]);
 
@@ -501,7 +498,7 @@ function App() {
         );
       }
 
-      await loadAnalytics(selectedBatch);
+      await loadAnalytics(selectedBatch, billingMonth);
       setCart([]);
       setCustomerName('');
       setCustomerPhone('');
@@ -547,9 +544,11 @@ function App() {
             loading={loadingAnalytics}
             selectedBatch={selectedBatch}
             onBatchChange={handleBatchChange}
+            billingMonth={billingMonth}
+            onMonthChange={handleMonthChange}
             onGoToReturns={() => setActiveTab('returns')}
             onUploadPurchasedBill={handleUploadPurchasedBill}
-            onUploadMonthlyReport={handleUploadMonthlyReport}
+            onSaveChannelSettlement={handleSaveChannelSettlement}
           />
         ) : canUseOps && activeTab === 'returns' ? (
           <SalesReturnDashboard
@@ -938,7 +937,7 @@ function App() {
                           </div>
                           <p className="text-sky-800">
                             {isMarketplaceMode
-                              ? `Scan karte hi website/barcode price auto-fill hoga. Actual payout baad mein Revenue & Sales tab mein monthly report upload karke override kar sakte ho.`
+                              ? `Scan karte hi website/barcode price auto-fill hoga. Actual payout baad mein Revenue & Sales tab mein channel card pe click karke paste kar sakte ho.`
                               : 'Scan kiye hue items seedha Website ki sale mein save honge, stock deduct hoga, aur ₹45/pc packaging charge dashboard mein judega.'}
                           </p>
                         </div>

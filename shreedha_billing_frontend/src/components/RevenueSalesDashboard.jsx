@@ -1,6 +1,4 @@
-import React, { useState } from 'react';
-
-const MARKETPLACES = ['Amazon', 'Flipkart', 'Ajio', 'Etsy', 'Myntra'];
+import React, { useEffect, useMemo, useState } from 'react';
 
 const CHANNEL_COLORS = {
   Amazon: '#d97706',
@@ -39,35 +37,101 @@ const buildConicGradient = (segments) => {
   return `conic-gradient(${stops.join(', ')})`;
 };
 
+const parsePastedActuals = (rawText, baseItems = []) => {
+  const trimmed = String(rawText || '').trim();
+  if (!trimmed) return { items: [], totals: null };
+
+  try {
+    const parsed = JSON.parse(trimmed);
+    const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed.items) ? parsed.items : [];
+    const items = list.map((row) => {
+      const sku = String(row.sku || '').trim().toUpperCase();
+      const base = baseItems.find((b) => b.sku === sku);
+      const qty = Number(row.qty ?? base?.qty ?? 0) || 0;
+      const websitePrice = Number(row.websitePrice ?? base?.websitePrice ?? 0) || 0;
+      const grossAmount = Number(row.grossAmount ?? qty * websitePrice) || 0;
+      const feesCommission = Number(row.feesCommission ?? row.fees ?? 0) || 0;
+      const taxTcsTds = Number(row.taxTcsTds ?? row.tax ?? 0) || 0;
+      const netPayout =
+        row.netPayout !== undefined
+          ? Number(row.netPayout) || 0
+          : Math.max(0, grossAmount - feesCommission - taxTcsTds);
+      const netProfit =
+        row.netProfit !== undefined ? Number(row.netProfit) || 0 : netPayout;
+      return { sku, qty, websitePrice, grossAmount, feesCommission, taxTcsTds, netPayout, netProfit };
+    });
+    return {
+      items,
+      totals: {
+        gross: parsed.totalGrossAmount,
+        fees: parsed.totalFeesCommission,
+        tax: parsed.totalTaxTcsTds,
+        payout: parsed.totalNetPayout,
+        profit: parsed.totalNetProfit
+      }
+    };
+  } catch {
+    const items = [];
+    for (const line of trimmed.split(/\r?\n/)) {
+      const parts = line.split(/[,\t|]/).map((s) => s.trim());
+      if (!parts[0] || /^sku$/i.test(parts[0])) continue;
+      const sku = parts[0].toUpperCase();
+      const base = baseItems.find((b) => b.sku === sku);
+      const qty = Number(parts[1] ?? base?.qty ?? 0) || 0;
+      const grossAmount = Number(parts[2] ?? qty * (base?.websitePrice || 0)) || 0;
+      const feesCommission = Number(parts[3] ?? 0) || 0;
+      const taxTcsTds = Number(parts[4] ?? 0) || 0;
+      const netPayout =
+        parts[5] !== undefined && parts[5] !== ''
+          ? Number(parts[5]) || 0
+          : Math.max(0, grossAmount - feesCommission - taxTcsTds);
+      const netProfit =
+        parts[6] !== undefined && parts[6] !== '' ? Number(parts[6]) || 0 : netPayout;
+      items.push({
+        sku,
+        qty,
+        websitePrice: base?.websitePrice || 0,
+        grossAmount,
+        feesCommission,
+        taxTcsTds,
+        netPayout,
+        netProfit
+      });
+    }
+    return { items, totals: null };
+  }
+};
+
 const RevenueSalesDashboard = ({
   analytics,
   loading,
   selectedBatch,
   onBatchChange,
+  billingMonth,
+  onMonthChange,
   onGoToReturns,
   onUploadPurchasedBill,
-  onUploadMonthlyReport
+  onSaveChannelSettlement
 }) => {
-  const [showBillModal, setShowBillModal] = useState(false);
-  const [reportMarketplace, setReportMarketplace] = useState('');
-  const [uploading, setUploading] = useState(false);
+  const [monthGateOpen, setMonthGateOpen] = useState(true);
+  const [draftMonth, setDraftMonth] = useState(billingMonth || '2026-12');
 
-  const activeUploadBatch = selectedBatch === 'new_dec' ? 'new_dec' : 'till_dec';
-
-  const [billForm, setBillForm] = useState({
-    file: null,
+  const [showBillTextModal, setShowBillTextModal] = useState(false);
+  const [billTextForm, setBillTextForm] = useState({
+    stockBatch: 'till_dec',
     amount: '',
-    note: '',
-    stockBatch: activeUploadBatch
+    note: ''
   });
+  const [savingBill, setSavingBill] = useState(false);
 
-  const [reportForm, setReportForm] = useState({
-    file: null,
-    monthLabel: '',
-    finalAmount: '',
-    note: '',
-    stockBatch: activeUploadBatch
-  });
+  const [activeChannelModal, setActiveChannelModal] = useState('');
+  const [pasteText, setPasteText] = useState('');
+  const [copiedFlag, setCopiedFlag] = useState(false);
+  const [savingSettlement, setSavingSettlement] = useState(false);
+
+  useEffect(() => {
+    if (billingMonth) setDraftMonth(billingMonth);
+  }, [billingMonth]);
 
   const kpis = analytics?.kpis || {};
   const channels = analytics?.channels || [];
@@ -75,7 +139,8 @@ const RevenueSalesDashboard = ({
   const giftLogs = analytics?.giftLogs || [];
   const defectiveLogs = analytics?.defectiveLogs || [];
   const purchasedBills = analytics?.uploads?.purchasedBills || [];
-  const monthlyReports = analytics?.uploads?.monthlyReports || [];
+  const channelDispatchDetails = analytics?.channelDispatchDetails || {};
+  const settlements = analytics?.settlements || {};
   const batchCounts = analytics?.batchCounts || { new_dec: 0, till_dec: 0, all: 0 };
   const pkgRate = kpis.packagingRatePerUnit || 45;
 
@@ -95,72 +160,139 @@ const RevenueSalesDashboard = ({
 
   const totalCostBase = costSplitSegments.reduce((s, x) => s + x.value, 0);
 
-  const openBillUploadModal = () => {
-    setBillForm({
-      file: null,
-      amount: '',
-      note: '',
-      stockBatch: selectedBatch === 'new_dec' ? 'new_dec' : 'till_dec'
-    });
-    setShowBillModal(true);
+  const activeChannelItems = useMemo(
+    () => channelDispatchDetails[activeChannelModal] || [],
+    [channelDispatchDetails, activeChannelModal]
+  );
+
+  const openChannelModal = (channelName) => {
+    setActiveChannelModal(channelName);
+    setCopiedFlag(false);
+    const saved = settlements[channelName];
+    setPasteText(saved?.rawPastedText || '');
   };
 
-  const openReportUploadModal = (marketplace) => {
-    setReportForm({
-      file: null,
-      monthLabel: '',
-      finalAmount: '',
-      note: '',
-      stockBatch: selectedBatch === 'new_dec' ? 'new_dec' : 'till_dec'
-    });
-    setReportMarketplace(marketplace);
-  };
-
-  const handleBillUploadSubmit = async (e) => {
-    e.preventDefault();
-    if (!billForm.file) return alert('Please select a purchased bill file');
-    setUploading(true);
+  const handleCopyForAi = async () => {
+    const payload = {
+      month: billingMonth,
+      batch: selectedBatch,
+      channel: activeChannelModal,
+      items: activeChannelItems.map((it) => ({
+        sku: it.sku,
+        qty: it.qty,
+        websitePrice: it.websitePrice,
+        grossAmount: it.grossAmount
+      }))
+    };
+    const text = JSON.stringify(payload, null, 2);
     try {
-      await onUploadPurchasedBill(billForm);
-      setShowBillModal(false);
-    } catch (err) {
-      alert(err.message || 'Purchased bill upload failed');
-    } finally {
-      setUploading(false);
+      await navigator.clipboard.writeText(text);
+      setCopiedFlag(true);
+    } catch {
+      setPasteText(text);
     }
   };
 
-  const handleReportUploadSubmit = async (e) => {
+  const handleApplyActuals = async (e) => {
     e.preventDefault();
-    if (!reportForm.file && reportForm.finalAmount === '') {
-      return alert('Please upload report file or enter final payout amount');
-    }
-    setUploading(true);
+    if (!activeChannelModal) return;
+    setSavingSettlement(true);
     try {
-      await onUploadMonthlyReport({
-        ...reportForm,
-        marketplace: reportMarketplace
+      const { items, totals } = parsePastedActuals(pasteText, activeChannelItems);
+      await onSaveChannelSettlement({
+        monthKey: billingMonth,
+        stockBatch: selectedBatch,
+        channel: activeChannelModal,
+        items,
+        rawPastedText: pasteText,
+        totalGrossAmount: totals?.gross,
+        totalFeesCommission: totals?.fees,
+        totalTaxTcsTds: totals?.tax,
+        totalNetPayout: totals?.payout,
+        totalNetProfit: totals?.profit
       });
-      setReportMarketplace('');
+      setActiveChannelModal('');
     } catch (err) {
-      alert(err.message || 'Monthly report upload failed');
+      alert(err.message || 'Failed to save actuals');
     } finally {
-      setUploading(false);
+      setSavingSettlement(false);
     }
   };
+
+  const handleSavePurchasedBillText = async (e) => {
+    e.preventDefault();
+    if (!billTextForm.note.trim() && billTextForm.amount === '') {
+      return alert('Purchased bill details / text likho');
+    }
+    setSavingBill(true);
+    try {
+      await onUploadPurchasedBill({
+        stockBatch: billTextForm.stockBatch,
+        amount: billTextForm.amount,
+        note: billTextForm.note.trim()
+      });
+      setBillTextForm({ stockBatch: 'till_dec', amount: '', note: '' });
+      setShowBillTextModal(false);
+    } catch (err) {
+      alert(err.message || 'Failed to save purchased bill');
+    } finally {
+      setSavingBill(false);
+    }
+  };
+
+  if (monthGateOpen) {
+    return (
+      <div className="bg-white border border-slate-200 rounded-2xl p-8 max-w-md mx-auto my-8 shadow-xs space-y-5 tabular-nums">
+        <div>
+          <span className="inline-block px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-black uppercase tracking-wider">
+            Revenue &amp; Sales Period Lock
+          </span>
+          <h2 className="text-xl font-black text-slate-900 mt-2">
+            Mahina aur Saal Select Karo
+          </h2>
+          <p className="text-xs text-slate-500 mt-1">
+            Pehle Month-Year choose karo, uske baad dashboard khulega.
+          </p>
+        </div>
+
+        <div>
+          <label className="block text-[11px] font-black uppercase text-slate-600 mb-1.5">
+            Month &amp; Year
+          </label>
+          <input
+            type="month"
+            value={draftMonth}
+            onChange={(e) => setDraftMonth(e.target.value)}
+            className="w-full bg-slate-50 border-2 border-slate-900 rounded-xl px-3.5 py-2.5 text-sm font-extrabold text-slate-950 outline-none"
+          />
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            onMonthChange(draftMonth || '2026-12');
+            setMonthGateOpen(false);
+          }}
+          className="w-full bg-slate-950 hover:bg-slate-800 text-amber-300 py-3 rounded-xl text-xs font-black uppercase tracking-wider cursor-pointer"
+        >
+          Open Revenue Dashboard →
+        </button>
+      </div>
+    );
+  }
 
   if (loading && !analytics) {
     return (
       <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-sm font-bold text-slate-500">
-        Loading Revenue &amp; Sales Analytics...
+        Loading Revenue &amp; Sales Analytics ({billingMonth})...
       </div>
     );
   }
 
   return (
     <div className="space-y-4 tabular-nums">
-      {/* Stock Batch Switcher + Purchased Bill & Marketplace Monthly Report Uploads */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-2xs flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+      {/* Top Batch Switcher + Month Change + Purchased Bill Text */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
             {[
@@ -185,30 +317,20 @@ const RevenueSalesDashboard = ({
 
           <button
             type="button"
-            onClick={openBillUploadModal}
-            className="bg-slate-900 hover:bg-slate-800 text-amber-300 px-3.5 py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider cursor-pointer transition-colors"
+            onClick={() => setMonthGateOpen(true)}
+            className="bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-300 px-3.5 py-2 rounded-xl text-xs font-extrabold cursor-pointer"
           >
-            + Upload Purchased Bill
+            Period: {billingMonth} (Change)
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[10px] font-black uppercase tracking-wider text-slate-500 mr-1">
-            Monthly Report:
-          </span>
-          {MARKETPLACES.map((mp) => (
-            <button
-              key={mp}
-              type="button"
-              onClick={() => openReportUploadModal(mp)}
-              className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold border cursor-pointer transition-all hover:opacity-90 ${
-                CHANNEL_BADGES[mp]
-              }`}
-            >
-              ↑ {mp}
-            </button>
-          ))}
-        </div>
+        <button
+          type="button"
+          onClick={() => setShowBillTextModal(true)}
+          className="bg-slate-900 hover:bg-slate-800 text-amber-300 px-3.5 py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider cursor-pointer"
+        >
+          + Add Purchased Bill Text
+        </button>
       </div>
 
       {/* Top 4 KPI Cards */}
@@ -376,15 +498,15 @@ const RevenueSalesDashboard = ({
         </div>
       </div>
 
-      {/* Channel-Wise Cards */}
+      {/* Clickable Channel-Wise Cards */}
       <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <div>
             <h3 className="text-sm font-extrabold text-slate-900">
-              Channel-Wise Sales, Returns &amp; Revenue
+              Channel-Wise Sales, Returns &amp; Revenue (Click to Copy / Paste Actuals)
             </h3>
             <p className="text-xs text-slate-500">
-              Per-channel sales, returns, net realized units, and revenue share
+              Kisi bhi channel card pe click karke dispatched SKUs copy karo aur actual settlement paste karo
             </p>
           </div>
           <span className="text-xs font-bold bg-sky-50 border border-sky-200 px-3 py-1 rounded-lg text-sky-800">
@@ -394,11 +516,13 @@ const RevenueSalesDashboard = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {channels.map((c) => (
-            <div
+            <button
               key={c.channel}
-              className="border border-slate-200 rounded-xl p-4 bg-slate-50/40 flex flex-col justify-between"
+              type="button"
+              onClick={() => openChannelModal(c.channel)}
+              className="text-left border border-slate-200 hover:border-slate-900 rounded-xl p-4 bg-slate-50/40 hover:bg-amber-50/30 flex flex-col justify-between cursor-pointer transition-all"
             >
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center justify-between gap-2 w-full">
                 <span
                   className={`text-[11px] font-extrabold px-2.5 py-0.5 rounded-full border ${
                     CHANNEL_BADGES[c.channel] || 'bg-slate-100 text-slate-700 border-slate-200'
@@ -414,145 +538,18 @@ const RevenueSalesDashboard = ({
                 ₹{Math.round(c.netRevenue).toLocaleString('en-IN')}
                 {c.reportedPayout !== null && c.reportedPayout !== undefined && (
                   <span className="ml-1.5 text-[10px] font-bold text-emerald-700">
-                    (Report)
+                    (Actual)
                   </span>
                 )}
               </div>
-              <div className="flex items-center justify-between text-xs mt-2 pt-2 border-t border-slate-200/80">
+              <div className="flex items-center justify-between text-xs mt-2 pt-2 border-t border-slate-200/80 w-full">
                 <span className="font-bold text-slate-600">Net: {c.netUnits} pcs</span>
                 <span className="font-bold text-slate-700">
                   S: {c.saleUnits} · <span className="text-rose-600">R: {c.returnUnits}</span>
                 </span>
               </div>
-            </div>
+            </button>
           ))}
-        </div>
-      </div>
-
-      {/* Uploaded Purchased Bills & Monthly Marketplace Reports */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-sm font-extrabold text-slate-900">Purchased Bills</h3>
-            <span className="text-xs font-bold text-slate-500">{purchasedBills.length} Files</span>
-          </div>
-          <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-60">
-            <table className="w-full text-xs text-left border-collapse">
-              <thead>
-                <tr className="bg-slate-100 text-slate-700 uppercase text-[10px] font-black border-b border-slate-200">
-                  <th className="py-2 px-3">Date</th>
-                  <th className="py-2 px-3">Batch</th>
-                  <th className="py-2 px-3">File</th>
-                  <th className="py-2 px-3 text-right">Amount</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {purchasedBills.map((doc) => (
-                  <tr key={doc._id} className="hover:bg-slate-50">
-                    <td className="py-2 px-3 font-mono text-[11px] text-slate-500">
-                      {new Date(doc.createdAt).toLocaleDateString('en-IN')}
-                    </td>
-                    <td className="py-2 px-3 font-bold text-slate-700">
-                      {doc.stockBatch === 'new_dec' ? 'New Dec' : 'Till Dec'}
-                    </td>
-                    <td className="py-2 px-3">
-                      {doc.fileUrl ? (
-                        <a
-                          href={doc.fileUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="font-bold text-sky-700 underline truncate block max-w-[200px]"
-                        >
-                          {doc.fileName || 'View Bill'}
-                        </a>
-                      ) : (
-                        <span className="text-slate-500">{doc.fileName || '—'}</span>
-                      )}
-                    </td>
-                    <td className="py-2 px-3 text-right font-extrabold text-slate-900">
-                      {doc.finalAmount !== null && doc.finalAmount !== undefined
-                        ? `₹${Math.round(doc.finalAmount).toLocaleString('en-IN')}`
-                        : '—'}
-                    </td>
-                  </tr>
-                ))}
-                {purchasedBills.length === 0 && (
-                  <tr>
-                    <td colSpan="4" className="py-6 text-center text-slate-400">
-                      Abhi koi purchased bill upload nahi hua hai.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-sm font-extrabold text-slate-900">
-              Marketplace Monthly Reports
-            </h3>
-            <span className="text-xs font-bold text-slate-500">{monthlyReports.length} Reports</span>
-          </div>
-          <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-60">
-            <table className="w-full text-xs text-left border-collapse">
-              <thead>
-                <tr className="bg-slate-100 text-slate-700 uppercase text-[10px] font-black border-b border-slate-200">
-                  <th className="py-2 px-3">Platform</th>
-                  <th className="py-2 px-3">Batch</th>
-                  <th className="py-2 px-3">File / Month</th>
-                  <th className="py-2 px-3 text-right">Final Payout</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {monthlyReports.map((doc) => (
-                  <tr key={doc._id} className="hover:bg-slate-50">
-                    <td className="py-2 px-3">
-                      <span
-                        className={`px-2 py-0.5 rounded-full border font-extrabold text-[10px] ${
-                          CHANNEL_BADGES[doc.marketplace] || 'bg-slate-100 text-slate-700'
-                        }`}
-                      >
-                        {doc.marketplace}
-                      </span>
-                    </td>
-                    <td className="py-2 px-3 font-bold text-slate-700">
-                      {doc.stockBatch === 'new_dec' ? 'New Dec' : 'Till Dec'}
-                    </td>
-                    <td className="py-2 px-3">
-                      {doc.fileUrl ? (
-                        <a
-                          href={doc.fileUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="font-bold text-sky-700 underline truncate block max-w-[180px]"
-                        >
-                          {doc.monthLabel || doc.fileName || 'View Report'}
-                        </a>
-                      ) : (
-                        <span className="font-semibold text-slate-600">
-                          {doc.monthLabel || doc.fileName || 'Manual Entry'}
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-2 px-3 text-right font-extrabold text-emerald-700">
-                      {doc.finalAmount !== null && doc.finalAmount !== undefined
-                        ? `₹${Math.round(doc.finalAmount).toLocaleString('en-IN')}`
-                        : '—'}
-                    </td>
-                  </tr>
-                ))}
-                {monthlyReports.length === 0 && (
-                  <tr>
-                    <td colSpan="4" className="py-6 text-center text-slate-400">
-                      Abhi koi monthly report upload nahi hui hai.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
         </div>
       </div>
 
@@ -633,7 +630,7 @@ const RevenueSalesDashboard = ({
               {skuLedger.length === 0 && (
                 <tr>
                   <td colSpan="10" className="py-10 text-center text-slate-400 font-semibold">
-                    Is stock batch mein abhi koi entry record nahi hui hai.
+                    Is period/batch mein abhi koi entry record nahi hui hai.
                   </td>
                 </tr>
               )}
@@ -642,7 +639,51 @@ const RevenueSalesDashboard = ({
         </div>
       </div>
 
-      {/* Gifts / Influencer Log & Defective Log */}
+      {/* Purchased Bills Text Log + Gifts + Defective */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs">
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="text-sm font-extrabold text-slate-900">Purchased Bills Notes</h3>
+          <span className="text-xs font-bold text-slate-500">{purchasedBills.length} Entries</span>
+        </div>
+        <div className="overflow-x-auto border border-slate-200 rounded-xl max-h-60">
+          <table className="w-full text-xs text-left border-collapse">
+            <thead>
+              <tr className="bg-slate-100 text-slate-700 uppercase text-[10px] font-black border-b border-slate-200">
+                <th className="py-2 px-3">Date</th>
+                <th className="py-2 px-3">Batch</th>
+                <th className="py-2 px-3">Details</th>
+                <th className="py-2 px-3 text-right">Amount</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {purchasedBills.map((doc) => (
+                <tr key={doc._id} className="hover:bg-slate-50">
+                  <td className="py-2 px-3 font-mono text-[11px] text-slate-500">
+                    {new Date(doc.createdAt).toLocaleDateString('en-IN')}
+                  </td>
+                  <td className="py-2 px-3 font-bold text-slate-700">
+                    {doc.stockBatch === 'new_dec' ? 'New Dec' : 'Till Dec'}
+                  </td>
+                  <td className="py-2 px-3 text-slate-800">{doc.note || doc.fileName || '—'}</td>
+                  <td className="py-2 px-3 text-right font-extrabold text-slate-900">
+                    {doc.finalAmount !== null && doc.finalAmount !== undefined
+                      ? `₹${Math.round(doc.finalAmount).toLocaleString('en-IN')}`
+                      : '—'}
+                  </td>
+                </tr>
+              ))}
+              {purchasedBills.length === 0 && (
+                <tr>
+                  <td colSpan="4" className="py-6 text-center text-slate-400">
+                    Abhi koi purchased bill entry nahi hai.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs">
           <div className="flex items-center justify-between mb-3">
@@ -737,106 +778,123 @@ const RevenueSalesDashboard = ({
         </div>
       </div>
 
-      {/* Upload Purchased Bill Modal */}
-      {showBillModal && (
+      {/* Channel Drill-Down Modal (Copy for AI + Paste Actuals) */}
+      {activeChannelModal && (
         <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4">
           <form
-            onSubmit={handleBillUploadSubmit}
-            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden"
+            onSubmit={handleApplyActuals}
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden"
           >
             <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
-              <h3 className="text-sm font-extrabold uppercase tracking-wider">
-                Upload Purchased Bill
-              </h3>
+              <div>
+                <h3 className="text-sm font-extrabold uppercase tracking-wider">
+                  {activeChannelModal} — {billingMonth} ({selectedBatch})
+                </h3>
+                <p className="text-[11px] text-slate-300">
+                  Dispatched items website/barcode price par hain — copy karke actual paste karo
+                </p>
+              </div>
               <button
                 type="button"
-                onClick={() => setShowBillModal(false)}
+                onClick={() => setActiveChannelModal('')}
                 className="text-xs font-bold bg-slate-800 px-2.5 py-1 rounded cursor-pointer"
               >
                 ✕
               </button>
             </div>
-            <div className="p-5 space-y-3.5 text-xs">
-              <div>
-                <label className="block font-black uppercase text-slate-600 mb-1">
-                  Stock Batch *
-                </label>
-                <select
-                  value={billForm.stockBatch}
-                  onChange={(e) => setBillForm({ ...billForm, stockBatch: e.target.value })}
-                  className="w-full border border-slate-300 rounded-xl px-3 py-2.5 font-bold bg-slate-50"
+
+            <div className="p-5 space-y-4 overflow-y-auto text-xs flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-extrabold text-slate-700">
+                  Dispatched SKUs ({activeChannelItems.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCopyForAi}
+                  className="bg-amber-400 hover:bg-amber-300 text-slate-950 px-3.5 py-1.5 rounded-lg font-black uppercase cursor-pointer"
                 >
-                  <option value="till_dec">Till December Stock</option>
-                  <option value="new_dec">New Dec Stock</option>
-                </select>
+                  {copiedFlag ? '✓ Copied JSON' : 'Copy for AI'}
+                </button>
               </div>
+
+              <div className="border border-slate-200 rounded-xl overflow-hidden max-h-44 overflow-y-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-slate-100 text-slate-600 uppercase text-[10px] font-black border-b border-slate-200">
+                      <th className="py-2 px-3">SKU</th>
+                      <th className="py-2 px-3 text-center">Qty</th>
+                      <th className="py-2 px-3 text-right">Website Price</th>
+                      <th className="py-2 px-3 text-right">Gross</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {activeChannelItems.map((it) => (
+                      <tr key={it.sku}>
+                        <td className="py-2 px-3 font-extrabold text-slate-900">{it.sku}</td>
+                        <td className="py-2 px-3 text-center font-bold">{it.qty}</td>
+                        <td className="py-2 px-3 text-right font-bold">₹{it.websitePrice}</td>
+                        <td className="py-2 px-3 text-right font-extrabold">₹{it.grossAmount}</td>
+                      </tr>
+                    ))}
+                    {activeChannelItems.length === 0 && (
+                      <tr>
+                        <td colSpan="4" className="py-5 text-center text-slate-400">
+                          Is month/batch mein koi scan dispatch nahi mila.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
               <div>
-                <label className="block font-black uppercase text-slate-600 mb-1">
-                  Bill File (PDF / Image / Excel) *
+                <label className="block font-black uppercase text-slate-600 mb-1.5">
+                  Paste Actual Settlement (JSON or SKU,Qty,Gross,Fees,Tax,Payout,Profit)
                 </label>
-                <input
-                  type="file"
-                  required
-                  accept=".pdf,.png,.jpg,.jpeg,.webp,.csv,.xlsx,.xls"
-                  onChange={(e) =>
-                    setBillForm({ ...billForm, file: e.target.files?.[0] || null })
-                  }
-                  className="w-full border border-slate-300 rounded-xl px-3 py-2 font-semibold bg-slate-50"
+                <textarea
+                  rows={6}
+                  value={pasteText}
+                  onChange={(e) => setPasteText(e.target.value)}
+                  placeholder='{"totalNetPayout": 12450, "totalFeesCommission": 1800, "totalTaxTcsTds": 210, "totalNetProfit": 6200, "items": []}'
+                  className="w-full border border-slate-300 rounded-xl p-3 font-mono text-[11px] outline-none focus:border-slate-900"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-black uppercase text-slate-600 mb-1">
-                    Bill Amount (₹)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    placeholder="Optional"
-                    value={billForm.amount}
-                    onChange={(e) => setBillForm({ ...billForm, amount: e.target.value })}
-                    className="w-full border border-slate-300 rounded-xl px-3 py-2 font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="block font-black uppercase text-slate-600 mb-1">
-                    Note
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Supplier / Invoice #"
-                    value={billForm.note}
-                    onChange={(e) => setBillForm({ ...billForm, note: e.target.value })}
-                    className="w-full border border-slate-300 rounded-xl px-3 py-2 font-bold"
-                  />
-                </div>
-              </div>
+            </div>
+
+            <div className="p-4 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setActiveChannelModal('')}
+                className="px-4 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 cursor-pointer"
+              >
+                Cancel
+              </button>
               <button
                 type="submit"
-                disabled={uploading}
-                className="w-full bg-slate-900 hover:bg-slate-800 text-amber-300 py-3 rounded-xl font-black uppercase tracking-wider cursor-pointer disabled:opacity-50"
+                disabled={savingSettlement}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2 rounded-xl text-xs font-black uppercase tracking-wider cursor-pointer disabled:opacity-50"
               >
-                {uploading ? 'Uploading...' : 'Save Purchased Bill'}
+                {savingSettlement ? 'Saving...' : 'Apply Actuals'}
               </button>
             </div>
           </form>
         </div>
       )}
 
-      {/* Upload Monthly Marketplace Report Modal */}
-      {reportMarketplace && (
+      {/* Add Purchased Bill Text Modal */}
+      {showBillTextModal && (
         <div className="fixed inset-0 bg-slate-950/60 z-50 flex items-center justify-center p-4">
           <form
-            onSubmit={handleReportUploadSubmit}
+            onSubmit={handleSavePurchasedBillText}
             className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden"
           >
             <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
               <h3 className="text-sm font-extrabold uppercase tracking-wider">
-                Upload {reportMarketplace} Monthly Report
+                Add Purchased Bill Text
               </h3>
               <button
                 type="button"
-                onClick={() => setReportMarketplace('')}
+                onClick={() => setShowBillTextModal(false)}
                 className="text-xs font-bold bg-slate-800 px-2.5 py-1 rounded cursor-pointer"
               >
                 ✕
@@ -846,12 +904,14 @@ const RevenueSalesDashboard = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-black uppercase text-slate-600 mb-1">
-                    Stock Batch *
+                    Stock Batch
                   </label>
                   <select
-                    value={reportForm.stockBatch}
-                    onChange={(e) => setReportForm({ ...reportForm, stockBatch: e.target.value })}
-                    className="w-full border border-slate-300 rounded-xl px-3 py-2.5 font-bold bg-slate-50"
+                    value={billTextForm.stockBatch}
+                    onChange={(e) =>
+                      setBillTextForm({ ...billTextForm, stockBatch: e.target.value })
+                    }
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2 font-bold bg-slate-50"
                   >
                     <option value="till_dec">Till December Stock</option>
                     <option value="new_dec">New Dec Stock</option>
@@ -859,61 +919,38 @@ const RevenueSalesDashboard = ({
                 </div>
                 <div>
                   <label className="block font-black uppercase text-slate-600 mb-1">
-                    Month (e.g. Dec 2026)
+                    Total Bill Amount (₹)
                   </label>
                   <input
-                    type="text"
-                    placeholder="Dec 2026"
-                    value={reportForm.monthLabel}
-                    onChange={(e) => setReportForm({ ...reportForm, monthLabel: e.target.value })}
+                    type="number"
+                    min="0"
+                    placeholder="Optional"
+                    value={billTextForm.amount}
+                    onChange={(e) =>
+                      setBillTextForm({ ...billTextForm, amount: e.target.value })
+                    }
                     className="w-full border border-slate-300 rounded-xl px-3 py-2 font-bold"
                   />
                 </div>
               </div>
               <div>
                 <label className="block font-black uppercase text-slate-600 mb-1">
-                  Report File (CSV / Excel / PDF)
+                  Bill Summary / Items Text
                 </label>
-                <input
-                  type="file"
-                  accept=".csv,.xlsx,.xls,.pdf,.png,.jpg,.jpeg,.webp"
-                  onChange={(e) =>
-                    setReportForm({ ...reportForm, file: e.target.files?.[0] || null })
-                  }
-                  className="w-full border border-slate-300 rounded-xl px-3 py-2 font-semibold bg-slate-50"
-                />
-              </div>
-              <div>
-                <label className="block font-black uppercase text-slate-600 mb-1">
-                  Final Realized / Payout Amount (₹)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  placeholder="Optional — overrides card revenue"
-                  value={reportForm.finalAmount}
-                  onChange={(e) => setReportForm({ ...reportForm, finalAmount: e.target.value })}
-                  className="w-full border border-slate-300 rounded-xl px-3 py-2 font-bold"
-                />
-              </div>
-              <div>
-                <label className="block font-black uppercase text-slate-600 mb-1">
-                  Note (Optional)
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. After commission & returns"
-                  value={reportForm.note}
-                  onChange={(e) => setReportForm({ ...reportForm, note: e.target.value })}
-                  className="w-full border border-slate-300 rounded-xl px-3 py-2 font-bold"
+                <textarea
+                  rows={4}
+                  value={billTextForm.note}
+                  onChange={(e) => setBillTextForm({ ...billTextForm, note: e.target.value })}
+                  placeholder="Supplier name, invoice no., SKUs, rates..."
+                  className="w-full border border-slate-300 rounded-xl p-3 font-semibold outline-none focus:border-slate-900"
                 />
               </div>
               <button
                 type="submit"
-                disabled={uploading}
-                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-3 rounded-xl font-black uppercase tracking-wider cursor-pointer disabled:opacity-50"
+                disabled={savingBill}
+                className="w-full bg-slate-900 hover:bg-slate-800 text-amber-300 py-3 rounded-xl font-black uppercase tracking-wider cursor-pointer disabled:opacity-50"
               >
-                {uploading ? 'Uploading...' : `Save ${reportMarketplace} Report`}
+                {savingBill ? 'Saving...' : 'Save Purchased Bill'}
               </button>
             </div>
           </form>
