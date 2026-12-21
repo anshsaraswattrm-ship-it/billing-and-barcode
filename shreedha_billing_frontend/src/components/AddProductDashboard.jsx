@@ -48,7 +48,7 @@ const BarcodePreviewCard = ({ product }) => {
         </div>
       </div>
 
-      <div className="flex items-baseline justify-between gap-2 pb-1 mt-1 mb-0.5 border-b border-dashed border-stone-200 w-full">
+      <div className="flex items-baseline justify-between gap-2 mt-1 mb-0.5 w-full">
         <span className="text-[9.5px] font-semibold text-stone-600 truncate text-left">
           {WEBSITE_TEXT}
         </span>
@@ -191,8 +191,6 @@ const AddProductDashboard = ({ products = [], onGoToBilling }) => {
               justify-content: space-between;
               gap: 1mm;
               margin-bottom: 0.5mm;
-              padding-bottom: 0.4mm;
-              border-bottom: 0.5px dashed #aaa;
             }
             .website {
               font-size: 5.5px;
