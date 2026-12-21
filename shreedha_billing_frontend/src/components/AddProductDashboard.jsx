@@ -3,6 +3,7 @@ import JsBarcode from 'jsbarcode';
 
 const BRAND_NAME = 'SHREEDHA';
 const WEBSITE_TEXT = 'www.shreedha.co';
+const EXCLUDED_MASTER_BARCODES = new Set(['1001']);
 
 const escapeHtml = (str) =>
   String(str ?? '')
@@ -94,6 +95,7 @@ const AddProductDashboard = ({ products = [], onGoToBilling }) => {
   const masterLabelItems = useMemo(() => {
     const items = [];
     for (const p of filteredProducts) {
+      if (EXCLUDED_MASTER_BARCODES.has(String(p.barcode || '').trim())) continue;
       const qty = Math.max(0, parseInt(p.stock, 10) || 0);
       for (let i = 0; i < qty; i++) {
         items.push(p);
@@ -289,7 +291,7 @@ const AddProductDashboard = ({ products = [], onGoToBilling }) => {
               Barcode Label Studio
             </h2>
             <p className="text-xs text-stone-500">
-              Master Print se current batch ke saare stock &gt; 0 items ke exact qty-wise labels ek PDF/print sheet mein nikalo
+              Master Print se 1001 (GIFT-BOX-01) skip karke baaki stock &gt; 0 items ke exact qty-wise labels nikalo
             </p>
           </div>
 
@@ -353,7 +355,7 @@ const AddProductDashboard = ({ products = [], onGoToBilling }) => {
 
           <div className="bg-stone-50 border border-stone-200/80 rounded-xl px-4 py-3 flex items-center justify-between">
             <span className="text-stone-500 font-bold uppercase text-[10px] tracking-wider">
-              Total Labels (Stock &gt; 0)
+              Master Labels (Excl. 1001)
             </span>
             <span className="text-base font-extrabold text-sky-800">{catalogStats.totalLabels}</span>
           </div>
