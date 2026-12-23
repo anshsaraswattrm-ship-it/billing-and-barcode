@@ -371,7 +371,7 @@ function App() {
     if (canViewRevenue) {
       return {
         label: 'Total Sales',
-        units: analytics?.kpis?.totalNetUnits ?? totalOfflineUnitsSold,
+        units: analytics?.kpis?.totalSaleUnits ?? totalOfflineUnitsSold,
         revenue: analytics?.kpis?.totalRevenue ?? totalOfflineRevenue
       };
     }
@@ -379,7 +379,7 @@ function App() {
     const chStat = analytics?.channels?.find((c) => c.channel === selectedSaleChannel);
     return {
       label: selectedSaleChannel,
-      units: chStat?.netUnits ?? 0,
+      units: chStat?.saleUnits ?? 0,
       revenue: chStat?.netRevenue ?? 0
     };
   }, [panelUser, canViewRevenue, analytics, selectedSaleChannel, totalOfflineUnitsSold, totalOfflineRevenue]);
