@@ -8,20 +8,18 @@ const PreviousBillsModal = ({
   onDeleteBill,
   canDeleteBill = true
 }) => {
+  const [deleteModal, setDeleteModal] = useState(null); // { bill, step: 1|2 }
   const [deletingId, setDeletingId] = useState(null);
 
   if (!isOpen) return null;
 
-  const handleDeleteClick = async (b) => {
-    if (!onDeleteBill || deletingId) return;
-    const confirmed = window.confirm(
-      `Bill #${b.billNo || b.billNumber} delete karke stock wapas restore karein?`
-    );
-    if (!confirmed) return;
-
-    setDeletingId(b._id);
+  const handleConfirmDelete = async () => {
+    if (!deleteModal || !onDeleteBill || deletingId) return;
+    const targetId = deleteModal.bill._id;
+    setDeletingId(targetId);
     try {
-      await onDeleteBill(b._id);
+      await onDeleteBill(targetId);
+      setDeleteModal(null);
     } finally {
       setDeletingId(null);
     }
@@ -109,7 +107,7 @@ const PreviousBillsModal = ({
                         <button
                           type="button"
                           disabled={isDeleting}
-                          onClick={() => handleDeleteClick(b)}
+                          onClick={() => setDeleteModal({ bill: b, step: 1 })}
                           className="bg-rose-600 hover:bg-rose-700 text-white px-3 py-1 rounded-md font-bold text-[11px] cursor-pointer disabled:opacity-50"
                         >
                           {isDeleting ? 'Deleting...' : 'Delete & Restore'}
@@ -146,6 +144,77 @@ const PreviousBillsModal = ({
             })}
         </div>
       </div>
+
+      {/* 2-Step Custom Delete & Restore Confirmation Modal */}
+      {deleteModal && (
+        <div className="fixed inset-0 bg-slate-950/70 z-60 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden">
+            <div className="bg-rose-700 text-white px-5 py-3.5 flex items-center justify-between">
+              <h3 className="text-sm font-extrabold uppercase tracking-wider">
+                Delete Bill #{deleteModal.bill.billNo || deleteModal.bill.billNumber}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setDeleteModal(null)}
+                className="text-xs font-bold bg-black/20 px-2.5 py-1 rounded cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs">
+              {deleteModal.step === 1 ? (
+                <>
+                  <p className="text-sm font-extrabold text-slate-900">
+                    Are you sure you want to delete Bill #{deleteModal.bill.billNo || deleteModal.bill.billNumber}?
+                  </p>
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setDeleteModal(null)}
+                      className="px-4 py-2 rounded-xl border border-slate-300 font-bold text-slate-700 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteModal((prev) => ({ ...prev, step: 2 }))}
+                      className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-black uppercase cursor-pointer"
+                    >
+                      Yes, Continue
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="text-sm font-extrabold text-slate-900">
+                    Final confirmation: Bill #{deleteModal.bill.billNo || deleteModal.bill.billNumber} delete karke{' '}
+                    {(deleteModal.bill.items || []).reduce((s, it) => s + (Number(it.qty) || 0), 0)}{' '}
+                    pcs stock wapas restore karein?
+                  </p>
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setDeleteModal((prev) => ({ ...prev, step: 1 }))}
+                      className="px-4 py-2 rounded-xl border border-slate-300 font-bold text-slate-700 cursor-pointer"
+                    >
+                      Back
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deletingId === deleteModal.bill._id}
+                      onClick={handleConfirmDelete}
+                      className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-black uppercase cursor-pointer disabled:opacity-50"
+                    >
+                      {deletingId === deleteModal.bill._id ? 'Deleting...' : 'Confirm Delete & Restore'}
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

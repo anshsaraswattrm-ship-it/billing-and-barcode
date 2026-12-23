@@ -21,6 +21,9 @@ const StockManagerDashboard = ({
   const rowFileInputRef = useRef(null);
   const pendingProductRef = useRef(null);
 
+  // 2-step + quantity modal for + / - stock adjustment
+  const [stockModal, setStockModal] = useState(null); // { product, mode: 'add'|'remove', step: 1|2|3, qty: 1 }
+
   const [newSkuForm, setNewSkuForm] = useState({
     sku: '',
     productCode: '',
@@ -103,36 +106,25 @@ const StockManagerDashboard = ({
     }
   };
 
-  const handleQuickStockAdjust = async (product, delta) => {
+  const openStockAdjustModal = (product, mode) => {
     if (!onAdjustStock || adjustingId) return;
-    if (delta < 0 && (Number(product.stock) || 0) <= 0) return;
+    if (mode === 'remove' && (Number(product.stock) || 0) <= 0) return;
+    setStockModal({ product, mode, step: 1, qty: 1 });
+  };
+
+  const handleConfirmStockModal = async () => {
+    if (!stockModal || !onAdjustStock) return;
+    const { product, mode, qty } = stockModal;
+    const currentStock = Math.max(0, Number(product.stock) || 0);
+    const cleanQty = Math.max(1, parseInt(qty, 10) || 1);
+    const delta = mode === 'add' ? cleanQty : -Math.min(cleanQty, currentStock);
+
     setAdjustingId(product._id);
     try {
       await onAdjustStock(product._id, { delta });
+      setStockModal(null);
     } catch (err) {
-      console.error('Quick stock adjust failed:', err);
-      alert(err.message || 'Stock update nahi ho paya');
-    } finally {
-      setAdjustingId(null);
-    }
-  };
-
-  const handleExactStockEdit = async (product) => {
-    if (!onAdjustStock || adjustingId) return;
-    const raw = window.prompt(
-      `${product.sku} ka exact stock set karo (Current: ${product.stock}):`,
-      String(product.stock ?? 0)
-    );
-    if (raw === null) return;
-    const parsed = parseInt(raw, 10);
-    if (Number.isNaN(parsed) || parsed < 0) {
-      return alert('Valid non-negative number daalo');
-    }
-    setAdjustingId(product._id);
-    try {
-      await onAdjustStock(product._id, { newStock: parsed });
-    } catch (err) {
-      console.error('Exact stock update failed:', err);
+      console.error('Stock adjust failed:', err);
       alert(err.message || 'Stock update nahi ho paya');
     } finally {
       setAdjustingId(null);
@@ -184,6 +176,13 @@ const StockManagerDashboard = ({
       setSaving(false);
     }
   };
+
+  const modalCurrentStock = Math.max(0, Number(stockModal?.product?.stock) || 0);
+  const modalQtyNum = Math.max(1, parseInt(stockModal?.qty, 10) || 1);
+  const modalPreviewStock =
+    stockModal?.mode === 'add'
+      ? modalCurrentStock + modalQtyNum
+      : Math.max(0, modalCurrentStock - modalQtyNum);
 
   return (
     <div className="space-y-4 tabular-nums">
@@ -312,26 +311,20 @@ const StockManagerDashboard = ({
                         <button
                           type="button"
                           disabled={isAdjusting || (Number(p.stock) || 0) <= 0}
-                          onClick={() => handleQuickStockAdjust(p, -1)}
-                          title="Stock -1"
+                          onClick={() => openStockAdjustModal(p, 'remove')}
+                          title="Remove stock"
                           className="w-6 h-6 rounded-md bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-black text-xs flex items-center justify-center cursor-pointer disabled:opacity-40"
                         >
                           −
                         </button>
-                        <button
-                          type="button"
-                          disabled={isAdjusting}
-                          onClick={() => handleExactStockEdit(p)}
-                          title="Click karke exact stock number set karo"
-                          className="min-w-[32px] px-1.5 py-0.5 rounded-md hover:bg-sky-50 font-extrabold text-sky-800 cursor-pointer"
-                        >
+                        <span className="min-w-[32px] px-1.5 py-0.5 rounded-md font-extrabold text-sky-800">
                           {isAdjusting ? '...' : p.stock}
-                        </button>
+                        </span>
                         <button
                           type="button"
                           disabled={isAdjusting}
-                          onClick={() => handleQuickStockAdjust(p, 1)}
-                          title="Stock +1"
+                          onClick={() => openStockAdjustModal(p, 'add')}
+                          title="Add stock"
                           className="w-6 h-6 rounded-md bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 font-black text-xs flex items-center justify-center cursor-pointer disabled:opacity-40"
                         >
                           +
@@ -355,6 +348,147 @@ const StockManagerDashboard = ({
           </table>
         </div>
       </div>
+
+      {/* 2-Step + Quantity Confirm Modal for + / - */}
+      {stockModal && (
+        <div className="fixed inset-0 bg-slate-950/65 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden">
+            <div
+              className={`px-5 py-3.5 flex items-center justify-between text-white ${
+                stockModal.mode === 'add' ? 'bg-emerald-700' : 'bg-rose-700'
+              }`}
+            >
+              <h3 className="text-sm font-extrabold uppercase tracking-wider">
+                {stockModal.mode === 'add' ? 'Add Stock' : 'Remove Stock'} — {stockModal.product.sku}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setStockModal(null)}
+                className="text-xs font-bold bg-black/20 px-2.5 py-1 rounded cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs">
+              <div className="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5">
+                <span className="font-bold text-slate-600">Current Stock</span>
+                <span className="font-black text-slate-950 text-sm">{modalCurrentStock} pcs</span>
+              </div>
+
+              {stockModal.step === 1 && (
+                <div className="space-y-3">
+                  <p className="text-sm font-extrabold text-slate-900">
+                    {stockModal.mode === 'add'
+                      ? `Are you sure you want to add stock for ${stockModal.product.sku}?`
+                      : `Are you sure you want to remove stock from ${stockModal.product.sku}?`}
+                  </p>
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setStockModal(null)}
+                      className="px-4 py-2 rounded-xl border border-slate-300 font-bold text-slate-700 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStockModal((prev) => ({ ...prev, step: 2 }))}
+                      className={`px-5 py-2 rounded-xl font-black uppercase text-white cursor-pointer ${
+                        stockModal.mode === 'add'
+                          ? 'bg-emerald-600 hover:bg-emerald-700'
+                          : 'bg-rose-600 hover:bg-rose-700'
+                      }`}
+                    >
+                      Yes, Continue
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {stockModal.step === 2 && (
+                <div className="space-y-3">
+                  <label className="block font-black uppercase text-slate-700">
+                    {stockModal.mode === 'add'
+                      ? 'Kitni quantity add karni hai?'
+                      : 'Kitni quantity remove karni hai?'}
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    max={stockModal.mode === 'remove' ? modalCurrentStock : undefined}
+                    autoFocus
+                    value={stockModal.qty}
+                    onChange={(e) =>
+                      setStockModal((prev) => ({
+                        ...prev,
+                        qty: Math.max(1, parseInt(e.target.value, 10) || 1)
+                      }))
+                    }
+                    className="w-full border-2 border-slate-900 rounded-xl px-3.5 py-2.5 text-base font-black text-slate-950 outline-none"
+                  />
+                  {stockModal.mode === 'remove' && (
+                    <div className="text-[11px] text-slate-500 font-semibold">
+                      Max available: {modalCurrentStock} pcs
+                    </div>
+                  )}
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setStockModal((prev) => ({ ...prev, step: 1 }))}
+                      className="px-4 py-2 rounded-xl border border-slate-300 font-bold text-slate-700 cursor-pointer"
+                    >
+                      Back
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStockModal((prev) => ({ ...prev, step: 3 }))}
+                      className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 font-black uppercase cursor-pointer"
+                    >
+                      Confirm Qty
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {stockModal.step === 3 && (
+                <div className="space-y-3">
+                  <p className="text-sm font-extrabold text-slate-900">
+                    {stockModal.mode === 'add'
+                      ? `Are you sure you are adding ${modalQtyNum} pcs to ${stockModal.product.sku}?`
+                      : `Are you sure you are removing ${modalQtyNum} pcs from ${stockModal.product.sku}?`}
+                  </p>
+                  <div className="text-xs font-bold text-slate-600">
+                    New Stock after save:{' '}
+                    <span className="text-slate-950 font-black">{modalPreviewStock} pcs</span>
+                  </div>
+                  <div className="flex justify-end gap-2 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setStockModal((prev) => ({ ...prev, step: 2 }))}
+                      className="px-4 py-2 rounded-xl border border-slate-300 font-bold text-slate-700 cursor-pointer"
+                    >
+                      Back
+                    </button>
+                    <button
+                      type="button"
+                      disabled={adjustingId === stockModal.product._id}
+                      onClick={handleConfirmStockModal}
+                      className={`px-5 py-2 rounded-xl font-black uppercase text-white cursor-pointer disabled:opacity-50 ${
+                        stockModal.mode === 'add'
+                          ? 'bg-emerald-600 hover:bg-emerald-700'
+                          : 'bg-rose-600 hover:bg-rose-700'
+                      }`}
+                    >
+                      {adjustingId === stockModal.product._id ? 'Saving...' : 'Confirm & Save'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Add New SKU Modal (with Product Code + R2 Image) */}
       {showAddModal && (
