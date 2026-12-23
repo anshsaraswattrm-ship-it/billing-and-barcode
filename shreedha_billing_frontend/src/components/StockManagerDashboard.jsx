@@ -7,7 +7,8 @@ const StockManagerDashboard = ({
   onAddProduct,
   onRestockProduct,
   onMarkDefective,
-  onUpdateProductImage
+  onUpdateProductImage,
+  onAdjustStock
 }) => {
   const [search, setSearch] = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
@@ -15,6 +16,7 @@ const StockManagerDashboard = ({
   const [showDefectiveModal, setShowDefectiveModal] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploadingId, setUploadingId] = useState(null);
+  const [adjustingId, setAdjustingId] = useState(null);
   const [localImages, setLocalImages] = useState({});
   const rowFileInputRef = useRef(null);
   const pendingProductRef = useRef(null);
@@ -98,6 +100,42 @@ const StockManagerDashboard = ({
       alert('Image upload nahi ho payi, backend route/auth check kar le.');
     } finally {
       setUploadingId(null);
+    }
+  };
+
+  const handleQuickStockAdjust = async (product, delta) => {
+    if (!onAdjustStock || adjustingId) return;
+    if (delta < 0 && (Number(product.stock) || 0) <= 0) return;
+    setAdjustingId(product._id);
+    try {
+      await onAdjustStock(product._id, { delta });
+    } catch (err) {
+      console.error('Quick stock adjust failed:', err);
+      alert(err.message || 'Stock update nahi ho paya');
+    } finally {
+      setAdjustingId(null);
+    }
+  };
+
+  const handleExactStockEdit = async (product) => {
+    if (!onAdjustStock || adjustingId) return;
+    const raw = window.prompt(
+      `${product.sku} ka exact stock set karo (Current: ${product.stock}):`,
+      String(product.stock ?? 0)
+    );
+    if (raw === null) return;
+    const parsed = parseInt(raw, 10);
+    if (Number.isNaN(parsed) || parsed < 0) {
+      return alert('Valid non-negative number daalo');
+    }
+    setAdjustingId(product._id);
+    try {
+      await onAdjustStock(product._id, { newStock: parsed });
+    } catch (err) {
+      console.error('Exact stock update failed:', err);
+      alert(err.message || 'Stock update nahi ho paya');
+    } finally {
+      setAdjustingId(null);
     }
   };
 
@@ -226,6 +264,7 @@ const StockManagerDashboard = ({
               {filteredProducts.map((p) => {
                 const activeImg = localImages[p._id] || p.imageUrl;
                 const isUploading = uploadingId === p._id;
+                const isAdjusting = adjustingId === p._id;
                 return (
                   <tr key={p._id} className="hover:bg-slate-50">
                     <td className="py-2 px-3.5">
@@ -268,8 +307,36 @@ const StockManagerDashboard = ({
                     <td className="py-2.5 px-3.5 text-right font-bold text-slate-900">
                       ₹{Number(p.price || 0).toLocaleString('en-IN')}
                     </td>
-                    <td className="py-2.5 px-3.5 text-center font-extrabold text-sky-800">
-                      {p.stock}
+                    <td className="py-2.5 px-3.5 text-center">
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={isAdjusting || (Number(p.stock) || 0) <= 0}
+                          onClick={() => handleQuickStockAdjust(p, -1)}
+                          title="Stock -1"
+                          className="w-6 h-6 rounded-md bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-black text-xs flex items-center justify-center cursor-pointer disabled:opacity-40"
+                        >
+                          −
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isAdjusting}
+                          onClick={() => handleExactStockEdit(p)}
+                          title="Click karke exact stock number set karo"
+                          className="min-w-[32px] px-1.5 py-0.5 rounded-md hover:bg-sky-50 font-extrabold text-sky-800 cursor-pointer"
+                        >
+                          {isAdjusting ? '...' : p.stock}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isAdjusting}
+                          onClick={() => handleQuickStockAdjust(p, 1)}
+                          title="Stock +1"
+                          className="w-6 h-6 rounded-md bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 font-black text-xs flex items-center justify-center cursor-pointer disabled:opacity-40"
+                        >
+                          +
+                        </button>
+                      </div>
                     </td>
                     <td className="py-2.5 px-3.5 text-center font-extrabold text-orange-600">
                       {p.defectiveCount || 0}

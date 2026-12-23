@@ -1,7 +1,31 @@
-import React from 'react';
+import React, { useState } from 'react';
 
-const PreviousBillsModal = ({ isOpen, onClose, bills, loading }) => {
+const PreviousBillsModal = ({
+  isOpen,
+  onClose,
+  bills,
+  loading,
+  onDeleteBill,
+  canDeleteBill = true
+}) => {
+  const [deletingId, setDeletingId] = useState(null);
+
   if (!isOpen) return null;
+
+  const handleDeleteClick = async (b) => {
+    if (!onDeleteBill || deletingId) return;
+    const confirmed = window.confirm(
+      `Bill #${b.billNo || b.billNumber} delete karke stock wapas restore karein?`
+    );
+    if (!confirmed) return;
+
+    setDeletingId(b._id);
+    try {
+      await onDeleteBill(b._id);
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
   return (
     <div className="fixed inset-0 bg-slate-950/65 z-50 flex justify-center items-center p-4 tabular-nums">
@@ -40,6 +64,7 @@ const PreviousBillsModal = ({ isOpen, onClose, bills, loading }) => {
           {!loading &&
             bills.map((b) => {
               const totalUnits = (b.items || []).reduce((acc, item) => acc + (item.qty || 0), 0);
+              const isDeleting = deletingId === b._id;
               return (
                 <div
                   key={b._id}
@@ -57,7 +82,7 @@ const PreviousBillsModal = ({ isOpen, onClose, bills, loading }) => {
                         {b.customerName || 'Walk-in Customer'}
                       </span>
                       <span className="text-slate-500 font-mono text-[11px]">
-                        • {b.customerPhone}
+                        - {b.customerPhone}
                       </span>
                     </div>
 
@@ -79,6 +104,16 @@ const PreviousBillsModal = ({ isOpen, onClose, bills, loading }) => {
                         >
                           Download PDF ⬇
                         </a>
+                      )}
+                      {canDeleteBill && typeof onDeleteBill === 'function' && (
+                        <button
+                          type="button"
+                          disabled={isDeleting}
+                          onClick={() => handleDeleteClick(b)}
+                          className="bg-rose-600 hover:bg-rose-700 text-white px-3 py-1 rounded-md font-bold text-[11px] cursor-pointer disabled:opacity-50"
+                        >
+                          {isDeleting ? 'Deleting...' : 'Delete & Restore'}
+                        </button>
                       )}
                     </div>
                   </div>

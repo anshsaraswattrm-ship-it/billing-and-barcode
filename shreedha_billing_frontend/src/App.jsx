@@ -197,6 +197,47 @@ function App() {
     return data;
   };
 
+  const handleAdjustStock = async (productId, payload) => {
+    const res = await fetch(`${API}/product/${encodeURIComponent(productId)}/stock`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.message || 'Failed to adjust stock');
+    }
+    if (data.product) {
+      setProducts((prev) =>
+        prev.map((item) =>
+          item._id === productId ? { ...item, stock: data.product.stock } : item
+        )
+      );
+    } else {
+      await loadProducts();
+    }
+    await loadAnalytics(selectedBatch, billingMonth);
+    return data;
+  };
+
+  const handleDeleteBill = async (billId) => {
+    const res = await fetch(`${API}/bills/${encodeURIComponent(billId)}`, {
+      method: 'DELETE'
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      alert(data.message || 'Failed to delete bill');
+      return;
+    }
+
+    setPreviousBills((prev) => prev.filter((b) => b._id !== billId));
+    setProducts(data.products || []);
+    setTotalOfflineUnitsSold(data.totalOfflineUnitsSold || 0);
+    setTotalOfflineRevenue(data.totalOfflineRevenue || 0);
+    setBillSentBanner(data.message || 'Bill deleted & stock restored');
+    await loadAnalytics(selectedBatch, billingMonth);
+  };
+
   const handleRestockProduct = async (payload) => {
     const res = await fetch(`${API}/product/restock`, {
       method: 'POST',
@@ -537,6 +578,7 @@ function App() {
             onRestockProduct={handleRestockProduct}
             onMarkDefective={handleMarkDefective}
             onUpdateProductImage={handleUpdateProductImage}
+            onAdjustStock={handleAdjustStock}
           />
         ) : canViewRevenue && activeTab === 'revenue' ? (
           <RevenueSalesDashboard
@@ -1211,6 +1253,8 @@ function App() {
         onClose={() => setShowPrevBills(false)}
         bills={previousBills}
         loading={loadingBills}
+        onDeleteBill={handleDeleteBill}
+        canDeleteBill={role === 'IT' || role === 'Admin'}
       />
 
       <Footer />
